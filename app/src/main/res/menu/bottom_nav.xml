@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<menu xmlns:android="http://schemas.android.com/apk/res/android">
+    <item android:id="@+id/nav_home" android:icon="@drawable/ic_rafiq_mark" android:title="@string/tab_home"/>
+    <item android:id="@+id/nav_agenda" android:icon="@drawable/ic_calendar" android:title="@string/tab_agenda"/>
+    <item android:id="@+id/nav_calendar" android:icon="@drawable/ic_calendar" android:title="@string/tab_calendar"/>
+    <item android:id="@+id/nav_quran" android:icon="@drawable/ic_quran" android:title="@string/tab_quran"/>
+    <item android:id="@+id/nav_adhkar" android:icon="@drawable/ic_beads" android:title="@string/tab_adhkar"/>
+    <item android:id="@+id/nav_settings" android:icon="@drawable/ic_gear_solid" android:title="@string/tab_settings"/>
+</menu>

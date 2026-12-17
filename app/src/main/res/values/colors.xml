@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="ink">#0B0A09</color>
+    <color name="charcoal_bg">#0E0E0E</color>
+    <color name="charcoal_surface">#161616</color>
+    <color name="charcoal_surface_high">#1E1E1E</color>
+    <color name="paper_bg">#FAF7F1</color>
+    <color name="paper_surface">#FFFFFF</color>
+    <color name="paper_surface_high">#F3EEE6</color>
+    <color name="ink_text">#17140F</color>
+    <color name="ink_text_muted">#5C554B</color>
+    <color name="paper_text">#F2F2F2</color>
+    <color name="paper_text_muted">#A6A6A6</color>
+    <color name="outline_dark">#2B2B2B</color>
+    <color name="outline_light">#E2DACC</color>
+    <color name="indigo">#3C4F9C</color>
+    <color name="indigo_light">#B0BCF7</color>
+    <color name="indigo_container">#DFE3FB</color>
+    <color name="indigo_container_dark">#232A55</color>
+    <color name="rose">#8C3A4C</color>
+    <color name="rose_light">#F2A7B6</color>
+    <color name="rose_container">#FADDE2</color>
+    <color name="rose_container_dark">#40202A</color>
+    <color name="slate">#37505C</color>
+    <color name="slate_light">#A6C4D2</color>
+    <color name="slate_container">#D9E6EC</color>
+    <color name="slate_container_dark">#1E2C33</color>
+    <color name="white">#FFFFFF</color>
+    <color name="black">#000000</color>
+</resources>

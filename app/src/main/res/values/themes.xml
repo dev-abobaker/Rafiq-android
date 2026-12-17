@@ -1,0 +1,79 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources xmlns:tools="http://schemas.android.com/tools">
+
+    <style name="Theme.Rafiq" parent="Theme.Material3.DayNight.NoActionBar">
+        <item name="android:fontFamily">@font/readex_pro</item>
+        <item name="fontFamily">@font/readex_pro</item>
+        <item name="colorPrimary">@color/emerald</item>
+        <item name="colorOnPrimary">@color/white</item>
+        <item name="colorPrimaryContainer">@color/emerald_container</item>
+        <item name="colorOnPrimaryContainer">#0A3D2F</item>
+        <item name="colorSecondary">@color/gold</item>
+        <item name="colorSecondaryContainer">@color/gold_container</item>
+        <item name="colorOnSecondaryContainer">#3A2E12</item>
+        <item name="android:colorBackground">@color/paper_bg</item>
+        <item name="colorOnBackground">@color/ink_text</item>
+        <item name="colorSurface">@color/paper_surface</item>
+        <item name="colorOnSurface">@color/ink_text</item>
+        <item name="colorSurfaceVariant">@color/paper_surface_high</item>
+        <item name="colorOnSurfaceVariant">@color/ink_text_muted</item>
+        <item name="colorSurfaceContainer">@color/paper_surface</item>
+        <item name="colorSurfaceContainerHigh">@color/paper_surface</item>
+        <item name="colorSurfaceContainerLow">@color/paper_bg</item>
+        <item name="colorOutline">@color/outline_light</item>
+        <item name="colorOutlineVariant">@color/outline_light</item>
+        <item name="materialCardViewStyle">@style/Widget.Rafiq.Card</item>
+        <item name="materialButtonStyle">@style/Widget.Rafiq.Button</item>
+        <item name="android:statusBarColor">@android:color/transparent</item>
+        <item name="android:navigationBarColor">@android:color/transparent</item>
+        <item name="android:windowLightStatusBar">true</item>
+    </style>
+
+    <style name="Theme.Rafiq.Adhan" parent="Theme.Material3.Dark.NoActionBar">
+        <item name="android:fontFamily">@font/readex_pro</item>
+        <item name="fontFamily">@font/readex_pro</item>
+        <item name="android:windowBackground">@color/black</item>
+        <item name="android:colorBackground">@color/black</item>
+        <item name="colorSurface">@color/black</item>
+        <item name="colorPrimary">@color/white</item>
+        <item name="colorOnPrimary">@color/black</item>
+        <item name="android:statusBarColor">@color/black</item>
+        <item name="android:navigationBarColor">@color/black</item>
+        <item name="android:windowLightStatusBar">false</item>
+    </style>
+
+    <!-- شاشة الأذان والمنبه شفافة: تُظهر ما خلفها بدل الأسود المصمت -->
+    <style name="Theme.Rafiq.Adhan.Clear" parent="Theme.Rafiq.Adhan">
+        <item name="android:windowIsTranslucent">true</item>
+        <item name="android:windowBackground">@android:color/transparent</item>
+        <item name="android:colorBackground">@android:color/transparent</item>
+        <item name="android:backgroundDimEnabled">false</item>
+    </style>
+
+    <!-- Dark surface overlays: charcoal and AMOLED -->
+    <style name="ThemeOverlay.Rafiq.Charcoal" parent="">
+        <item name="android:colorBackground">@color/charcoal_bg</item>
+        <item name="colorSurface">@color/charcoal_surface</item>
+        <item name="colorSurfaceContainer">@color/charcoal_surface</item>
+        <item name="colorSurfaceContainerHigh">@color/charcoal_surface_high</item>
+        <item name="colorSurfaceContainerLow">@color/charcoal_bg</item>
+        <item name="colorSurfaceVariant">@color/charcoal_surface_high</item>
+        <item name="colorOnSurface">@color/paper_text</item>
+        <item name="colorOnSurfaceVariant">@color/paper_text_muted</item>
+        <item name="colorOnBackground">@color/paper_text</item>
+        <item name="colorOutline">@color/outline_dark</item>
+        <item name="colorOutlineVariant">@color/outline_dark</item>
+        <item name="android:windowLightStatusBar">false</item>
+    </style>
+
+    <style name="ThemeOverlay.Rafiq.Amoled" parent="ThemeOverlay.Rafiq.Charcoal">
+        <item name="android:colorBackground">@color/black</item>
+        <item name="colorSurface">@color/black</item>
+        <item name="colorSurfaceContainer">#000000</item>
+        <item name="colorSurfaceContainerHigh">#0A0A0A</item>
+        <item name="colorSurfaceContainerLow">#000000</item>
+        <item name="colorSurfaceVariant">#101010</item>
+        <item name="colorOutline">#262626</item>
+        <item name="colorOutlineVariant">#1E1E1E</item>
+    </style>
+</resources>

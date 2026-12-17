@@ -1,0 +1,154 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+
+    <style name="ShapeAppearance.Rafiq.Card" parent="">
+        <item name="cornerFamily">rounded</item>
+        <item name="cornerSize">26dp</item>
+    </style>
+    <style name="ShapeAppearance.Rafiq.Row" parent="">
+        <item name="cornerFamily">rounded</item>
+        <item name="cornerSize">16dp</item>
+    </style>
+    <style name="ShapeAppearance.Rafiq.Pill" parent="">
+        <item name="cornerFamily">rounded</item>
+        <item name="cornerSize">50%</item>
+    </style>
+
+    <style name="Widget.Rafiq.Card" parent="Widget.Material3.CardView.Filled">
+        <item name="cardBackgroundColor">?attr/colorSurfaceContainer</item>
+        <item name="cardElevation">0dp</item>
+        <item name="strokeWidth">1dp</item>
+        <item name="strokeColor">?attr/colorOutlineVariant</item>
+        <item name="shapeAppearance">@style/ShapeAppearance.Rafiq.Card</item>
+        <item name="cardCornerRadius">26dp</item>
+    </style>
+
+    <style name="Widget.Rafiq.Button" parent="Widget.Material3.Button">
+        <item name="shapeAppearance">@style/ShapeAppearance.Rafiq.Pill</item>
+        <item name="android:textAppearance">@style/TextAppearance.Rafiq.BodyBold</item>
+        <item name="android:paddingLeft">22dp</item>
+        <item name="android:paddingRight">22dp</item>
+        <item name="android:minHeight">48dp</item>
+    </style>
+
+    <style name="Widget.Rafiq.Button.Outlined" parent="Widget.Material3.Button.OutlinedButton">
+        <item name="shapeAppearance">@style/ShapeAppearance.Rafiq.Pill</item>
+        <item name="android:textAppearance">@style/TextAppearance.Rafiq.BodyBold</item>
+        <item name="android:minHeight">48dp</item>
+    </style>
+
+    <style name="Widget.Rafiq.Switch" parent="Widget.Material3.CompoundButton.MaterialSwitch">
+        <item name="thumbTint">?attr/colorPrimary</item>
+    </style>
+
+    <style name="TextAppearance.Rafiq.Display" parent="TextAppearance.Material3.HeadlineLarge">
+        <item name="android:fontFamily">@font/amiri_bold</item>
+        <item name="android:textSize">40sp</item>
+        <item name="android:letterSpacing">0</item>
+        <item name="android:lineSpacingMultiplier">1.05</item>
+    </style>
+
+    <style name="TextAppearance.Rafiq.Title" parent="TextAppearance.Material3.TitleMedium">
+        <item name="android:fontFamily">@font/readex_pro</item>
+        <item name="android:textSize">16sp</item>
+        <item name="android:letterSpacing">0</item>
+    </style>
+
+    <style name="TextAppearance.Rafiq.Section" parent="TextAppearance.Material3.LabelMedium">
+        <item name="android:fontFamily">@font/readex_pro</item>
+        <item name="android:textSize">13sp</item>
+        <item name="android:letterSpacing">0.02</item>
+        <item name="android:textColor">?attr/colorPrimary</item>
+    </style>
+
+    <style name="TextAppearance.Rafiq.Body" parent="TextAppearance.Material3.BodyMedium">
+        <item name="android:fontFamily">@font/readex_pro</item>
+        <item name="android:textSize">14sp</item>
+        <item name="android:letterSpacing">0</item>
+    </style>
+
+    <style name="TextAppearance.Rafiq.BodyBold" parent="TextAppearance.Material3.BodyMedium">
+        <item name="android:fontFamily">@font/readex_pro</item>
+        <item name="android:textSize">14sp</item>
+        <item name="android:letterSpacing">0</item>
+    </style>
+
+    <style name="TextAppearance.Rafiq.Label" parent="TextAppearance.Material3.LabelMedium">        <item name="android:fontFamily">@font/readex_pro</item>
+        <item name="android:textSize">12sp</item>
+        <item name="android:letterSpacing">0.06</item>
+    </style>
+
+    <style name="TextAppearance.Rafiq.Time" parent="TextAppearance.Material3.TitleMedium">
+        <item name="android:fontFamily">@font/readex_pro</item>
+        <item name="android:textSize">17sp</item>
+        <item name="android:letterSpacing">0</item>
+    </style>
+
+    <style name="Widget.Rafiq.SectionHeader" parent="">        <item name="android:textAppearance">@style/TextAppearance.Rafiq.Section</item>
+        <item name="android:paddingStart">8dp</item>
+        <item name="android:paddingEnd">8dp</item>
+        <item name="android:paddingTop">18dp</item>
+        <item name="android:paddingBottom">8dp</item>
+    </style>
+
+    <style name="Widget.Rafiq.RowTitle" parent="">
+        <item name="android:textAppearance">@style/TextAppearance.Rafiq.Body</item>
+        <item name="android:textColor">?attr/colorOnSurface</item>
+    </style>
+
+    <style name="Widget.Rafiq.RowValue" parent="">
+        <item name="android:textAppearance">@style/TextAppearance.Rafiq.Body</item>
+        <item name="android:textColor">?attr/colorOnSurfaceVariant</item>
+    </style>
+
+    <style name="TextAppearance.Rafiq.NavLabel" parent="TextAppearance.Material3.LabelMedium">
+        <item name="android:fontFamily">@font/readex_pro</item>
+        <item name="android:textSize">9sp</item>
+        <item name="android:letterSpacing">0</item>
+    </style>
+
+    <style name="TextAppearance.Rafiq.NavLabelActive" parent="TextAppearance.Rafiq.NavLabel">
+        <item name="android:fontFamily">@font/readex_pro</item>
+    </style>
+
+    <!-- One prayer in the home-screen widget: its name over its time. -->
+    <style name="Widget.Rafiq.Cell" parent="">
+        <item name="android:layout_width">0dp</item>
+        <item name="android:layout_height">wrap_content</item>
+        <item name="android:layout_weight">1</item>
+        <item name="android:orientation">vertical</item>
+        <item name="android:gravity">center_horizontal</item>
+    </style>
+
+    <style name="Widget.Rafiq.Name" parent="">
+        <item name="android:layout_width">wrap_content</item>
+        <item name="android:layout_height">wrap_content</item>
+        <item name="android:textSize">11sp</item>
+        <item name="android:maxLines">1</item>
+        <item name="android:includeFontPadding">false</item>
+        <item name="android:textColor">#F2F2F2</item>
+    </style>
+
+    <style name="Widget.Rafiq.Time" parent="">
+        <item name="android:layout_width">wrap_content</item>
+        <item name="android:layout_height">wrap_content</item>
+        <item name="android:layout_marginTop">1dp</item>
+        <item name="android:textSize">14sp</item>
+        <item name="android:maxLines">1</item>
+        <item name="android:includeFontPadding">false</item>
+        <item name="android:textColor">#F2F2F2</item>
+    </style>
+
+    <style name="Widget.Rafiq.Divider" parent="">
+        <item name="android:layout_width">match_parent</item>
+        <item name="android:layout_height">1dp</item>
+        <item name="android:background">?attr/colorOutlineVariant</item>
+    </style>
+    <style name="WidgetRafiqCell">
+        <item name="android:layout_width">0dp</item>
+        <item name="android:layout_height">match_parent</item>
+        <item name="android:layout_weight">1</item>
+        <item name="android:gravity">center</item>
+        <item name="android:maxLines">1</item>
+    </style>
+</resources>
