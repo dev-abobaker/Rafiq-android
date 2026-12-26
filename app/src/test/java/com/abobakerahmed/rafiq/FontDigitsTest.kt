@@ -28,7 +28,7 @@ class FontDigitsTest {
         val sample = "١٥ ديسمبر ٢٠٢٦ — ٥ رجب ١٤٤٨ — ١١:٥٠ ص"
         val fonts = listOf(
             "almarai" to ResourcesCompat.getFont(ctx, R.font.readex_pro),
-            "amiri" to ResourcesCompat.getFont(ctx, R.font.amiri_quran)
+            "amiri" to ResourcesCompat.getFont(ctx, R.font.uthmanic_hafs)
         )
         val width = 1400
         val height = 200 * fonts.size

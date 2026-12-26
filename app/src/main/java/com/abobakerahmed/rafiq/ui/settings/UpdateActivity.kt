@@ -16,11 +16,17 @@ import com.abobakerahmed.rafiq.ui.Ui
 import java.io.File
 
 /**
- * The update, downloaded inside the app and installed from inside the app.
+ * The update, downloaded in the background and installed from inside the app.
  *
- * A browser is never opened: the file comes down with its progress shown here, and the install
- * intent is handed the file through a FileProvider. If Android has not yet been told that this app
- * may install packages, the screen says so and opens that one switch instead of failing quietly.
+ * The download itself belongs to Android's DownloadManager, so it keeps going when this screen is
+ * closed or the app is swiped away, it resumes after a dropped connection, and the system shows its
+ * notification with the percentage. This screen is only a window onto that download: it reads the
+ * manager's state when it opens and while it is on screen, so coming back always shows where the
+ * download has got to.
+ *
+ * A browser is never opened: the install intent is handed the file through a FileProvider. If
+ * Android has not yet been told that this app may install packages, the screen says so and opens
+ * that one switch instead of failing quietly.
  */
 class UpdateActivity : com.abobakerahmed.rafiq.ui.BaseActivity() {
 
@@ -40,16 +46,28 @@ class UpdateActivity : com.abobakerahmed.rafiq.ui.BaseActivity() {
     private lateinit var url: String
     private lateinit var bar: ProgressBar
     private lateinit var status: TextView
+    private lateinit var note: TextView
     private lateinit var action: com.google.android.material.button.MaterialButton
     private var file: File? = null
-    private var busy = false
+
+    private val poll = object : Runnable {
+        override fun run() {
+            val state = Updater.state(this@UpdateActivity)
+            if (state != null && state.running) {
+                showProgress(state.percent)
+                handler.postDelayed(this, 700)
+            } else {
+                settle(state)
+            }
+        }
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         version = intent.getStringExtra(EXTRA_VERSION).orEmpty()
         url = intent.getStringExtra(EXTRA_URL).orEmpty()
         setContentView(build())
-        start()
+        sync()
     }
 
     private fun build(): View {
@@ -92,6 +110,16 @@ class UpdateActivity : com.abobakerahmed.rafiq.ui.BaseActivity() {
             ).apply { topMargin = Ui.dp(ctx, 14f) }
         }
         inner.addView(bar)
+        note = TextView(ctx).apply {
+            text = getString(R.string.update_background_note)
+            textSize = 12f
+            setTextColor(Ui.onSurfaceVariant(ctx))
+            gravity = Gravity.CENTER
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { topMargin = Ui.dp(ctx, 8f) }
+        }
+        inner.addView(note)
         action = com.google.android.material.button.MaterialButton(
             ctx, null, com.google.android.material.R.attr.materialButtonOutlinedStyle
         ).apply {
@@ -109,46 +137,62 @@ class UpdateActivity : com.abobakerahmed.rafiq.ui.BaseActivity() {
         return root
     }
 
-    private fun start() {
+    /** Shows where the download is now: running, finished, failed, or not started at all. */
+    private fun sync() {
+        handler.removeCallbacks(poll)
+        val state = Updater.state(this)
+        when {
+            state == null -> startDownload()
+            state.running -> {
+                showProgress(state.percent)
+                handler.postDelayed(poll, 700)
+            }
+            else -> settle(state)
+        }
+    }
+
+    private fun startDownload() {
         if (url.isBlank()) {
             status.text = getString(R.string.update_download_failed)
             showRetry()
             return
         }
-        busy = true
         action.visibility = View.GONE
-        status.text = getString(R.string.update_downloading_start, version)
-        bar.progress = 0
-        Updater.download(
-            this, url,
-            onProgress = { sent, total ->
-                handler.post {
-                    if (total > 0) {
-                        val percent = ((sent * 100) / total).toInt().coerceIn(0, 100)
-                        bar.progress = percent
-                        status.text = getString(
-                            R.string.update_downloading, version,
-                            com.abobakerahmed.rafiq.core.TimeFmt.digits(percent.toString())
-                        )
-                    }
-                }
-            },
-            onDone = { done ->
-                handler.post {
-                    busy = false
-                    file = done
-                    if (done == null) {
-                        bar.progress = 0
-                        status.text = getString(R.string.update_download_failed)
-                        showRetry()
-                    } else {
-                        bar.progress = 100
-                        status.text = getString(R.string.update_downloaded, version)
-                        showInstall()
-                    }
-                }
-            }
+        showProgress(0)
+        val id = Updater.enqueue(this, url, getString(R.string.update_title))
+        if (id == null) {
+            status.text = getString(R.string.update_download_failed)
+            showRetry()
+            return
+        }
+        handler.postDelayed(poll, 700)
+    }
+
+    private fun showProgress(percent: Int) {
+        bar.progress = percent
+        status.text = getString(
+            R.string.update_downloading, version,
+            com.abobakerahmed.rafiq.core.TimeFmt.digits(percent.toString())
         )
+        action.visibility = View.GONE
+    }
+
+    private fun settle(state: Updater.State?) {
+        handler.removeCallbacks(poll)
+        if (state != null && state.done) {
+            val done = Updater.target(this)
+            if (done.exists() && done.length() > 0) {
+                file = done
+                bar.progress = 100
+                status.text = getString(R.string.update_downloaded, version)
+                showInstall()
+                return
+            }
+        }
+        file = null
+        bar.progress = 0
+        status.text = getString(R.string.update_download_failed)
+        showRetry()
     }
 
     private fun showRetry() {
@@ -172,7 +216,10 @@ class UpdateActivity : com.abobakerahmed.rafiq.ui.BaseActivity() {
 
     private fun onAction() {
         when (action.tag) {
-            "retry" -> start()
+            "retry" -> {
+                Updater.cancel(this)
+                startDownload()
+            }
             "permission" -> runCatching { startActivity(Updater.installSettings(this)) }
             else -> {
                 val f = file ?: return
@@ -191,14 +238,18 @@ class UpdateActivity : com.abobakerahmed.rafiq.ui.BaseActivity() {
 
     override fun onResume() {
         super.onResume()
-        // Coming back from the permission switch: the button becomes install again.
-        if (!busy && file != null && file?.exists() == true) showInstall()
+        // Back from the permission switch or from anywhere else: read the download's real state.
+        sync()
+    }
+
+    override fun onPause() {
+        handler.removeCallbacks(poll)
+        super.onPause()
     }
 
     override fun onDestroy() {
         handler.removeCallbacksAndMessages(null)
-        // A half-downloaded file is never left behind.
-        if (busy) Updater.clear(this)
+        // The download is Android's, not this screen's: leaving never cancels it.
         super.onDestroy()
     }
 }

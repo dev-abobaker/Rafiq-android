@@ -9,15 +9,23 @@ import android.widget.ScrollView
 import android.widget.TextView
 import androidx.core.content.res.ResourcesCompat
 import com.abobakerahmed.rafiq.R
+import com.abobakerahmed.rafiq.core.Prefs
 import com.abobakerahmed.rafiq.core.Quran
 import com.abobakerahmed.rafiq.core.TimeFmt
 import com.abobakerahmed.rafiq.ui.BaseActivity
+import com.abobakerahmed.rafiq.ui.Fonts
 import com.abobakerahmed.rafiq.ui.Ui
 import com.google.android.material.card.MaterialCardView
 import org.json.JSONArray
 import java.io.File
 
-/** The offline tafsir of one ayah: Al-Muyassar inside the app, As-Saadi one tap away. */
+/**
+ * The offline tafsir of one ayah: Al-Muyassar inside the app, As-Saadi one tap away.
+ *
+ * The page has two fixed parts: the header — «التفسير», the sura and the ayah's place in it, with
+ * the two sources under it — and the ayah's own navigation is left to the reader's scroll. Only the
+ * header is pinned; the ayah, the copy and share buttons and the tafsir itself scroll beneath it.
+ */
 class TafsirActivity : BaseActivity() {
 
     enum class Source(val asset: String, val titleRes: Int, val authorRes: Int) {
@@ -38,7 +46,20 @@ class TafsirActivity : BaseActivity() {
         fun text(context: Context, source: Source, surah: Int, ayah: Int): String {
             val raw = dirOverride?.let { File(File(it, source.asset), "$surah.json").readText() }
                 ?: context.assets.open("tafsir/${source.asset}/$surah.json").bufferedReader().use { it.readText() }
-            val arr = JSONArray(raw)
+            // Two shapes, both read here: the packed form the app ships (two parallel arrays, the
+            // ayah numbers and their texts) and the older array of objects, so a file from an older
+            // build or a test folder still reads.
+            val trimmed = raw.trimStart()
+            if (trimmed.startsWith("{")) {
+                val root = org.json.JSONObject(trimmed)
+                val numbers = root.optJSONArray("a") ?: return ""
+                val texts = root.optJSONArray("t") ?: return ""
+                for (i in 0 until numbers.length()) {
+                    if (numbers.optInt(i) == ayah) return texts.optString(i).trim()
+                }
+                return ""
+            }
+            val arr = JSONArray(trimmed)
             for (i in 0 until arr.length()) {
                 val o = arr.getJSONObject(i)
                 if (o.optInt("ayah") == ayah) return o.optString("text").trim()
@@ -50,45 +71,66 @@ class TafsirActivity : BaseActivity() {
     private var surah = 1
     private var ayah = 1
     private var source = Source.MUYASSAR
+    private lateinit var prefs: Prefs
+
+    /** The pinned header, the scrolling body, and the pinned foot with the two neighbouring ayahs. */
+    private lateinit var headerHost: LinearLayout
     private lateinit var holder: LinearLayout
+    private lateinit var footerHost: LinearLayout
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        prefs = Prefs(this)
         surah = intent.getIntExtra(EXTRA_SURAH, 1)
         ayah = intent.getIntExtra(EXTRA_AYAH, 1)
-        val scroll = ScrollView(this).apply {
-            setBackgroundColor(Ui.color(this@TafsirActivity, android.R.attr.colorBackground))
-            isFillViewport = true
-        }
-        holder = LinearLayout(this).apply {
+        val ctx = this
+        val root = LinearLayout(ctx).apply {
             orientation = LinearLayout.VERTICAL
-            val p = Ui.dp(this@TafsirActivity, 16f)
-            setPadding(p, Ui.dp(this@TafsirActivity, 36f), p, p)
+            setBackgroundColor(Ui.color(ctx, android.R.attr.colorBackground))
+            val h = Ui.dp(ctx, 8f)
+            setPadding(h, Ui.dp(ctx, 8f), h, Ui.dp(ctx, 6f))
         }
+        headerHost = LinearLayout(ctx).apply { orientation = LinearLayout.VERTICAL }
+        root.addView(headerHost)
+        val scroll = ScrollView(ctx).apply {
+            isFillViewport = true
+            clipToPadding = false
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f
+            )
+        }
+        holder = LinearLayout(ctx).apply { orientation = LinearLayout.VERTICAL }
         scroll.addView(holder)
-        setContentView(scroll)
+        root.addView(scroll)
+        footerHost = LinearLayout(ctx).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(0, Ui.dp(ctx, 6f), 0, 0)
+        }
+        root.addView(footerHost)
+        setContentView(root)
         render()
     }
 
-    private fun card(): MaterialCardView {
+    private fun card(spaceBelow: Int = 8): MaterialCardView {
         val ctx = this
         return MaterialCardView(ctx).apply {
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
-            ).apply { bottomMargin = Ui.dp(ctx, 10f) }
+            ).apply { bottomMargin = Ui.dp(ctx, spaceBelow.toFloat()) }
             setCardBackgroundColor(Ui.color(ctx, com.google.android.material.R.attr.colorSurfaceContainer))
-            radius = Ui.dp(ctx, 20f).toFloat()
+            radius = Ui.dp(ctx, 18f).toFloat()
             strokeWidth = Ui.dp(ctx, 1f)
             strokeColor = Ui.outline(ctx)
             cardElevation = 0f
         }
     }
 
-    private fun column(): LinearLayout = LinearLayout(this).apply {
+    private fun column(horizontal: Float = 12f, vertical: Float = 10f): LinearLayout = LinearLayout(this).apply {
         orientation = LinearLayout.VERTICAL
-        val h = Ui.dp(this@TafsirActivity, 14f)
-        val v = Ui.dp(this@TafsirActivity, 12f)
-        setPadding(h, v, h, v)
+        setPadding(
+            Ui.dp(this@TafsirActivity, horizontal), Ui.dp(this@TafsirActivity, vertical),
+            Ui.dp(this@TafsirActivity, horizontal), Ui.dp(this@TafsirActivity, vertical)
+        )
     }
 
     private fun label(text: String, size: Float, color: Int, font: Int = R.font.readex_pro) = TextView(this).apply {
@@ -98,29 +140,34 @@ class TafsirActivity : BaseActivity() {
         typeface = ResourcesCompat.getFont(this@TafsirActivity, font)
     }
 
+    /** A thin line between two things that sit side by side. */
+    private fun verticalLine(height: Int = 18): android.view.View = android.view.View(this).apply {
+        setBackgroundColor(Ui.outline(this@TafsirActivity))
+        layoutParams = LinearLayout.LayoutParams(Ui.dp(this@TafsirActivity, 1f), Ui.dp(this@TafsirActivity, height.toFloat()))
+    }
+
     private fun chip(text: String, selected: Boolean, onClick: () -> Unit) = TextView(this).apply {
         val ctx = this@TafsirActivity
         this.text = text
-        textSize = 13f
-        typeface = com.abobakerahmed.rafiq.ui.Fonts.bold(ctx)
+        textSize = 12.5f
+        typeface = Fonts.bold(ctx)
         gravity = Gravity.CENTER
-        setPadding(Ui.dp(ctx, 14f), Ui.dp(ctx, 7f), Ui.dp(ctx, 14f), Ui.dp(ctx, 7f))
+        setPadding(Ui.dp(ctx, 8f), Ui.dp(ctx, 6f), Ui.dp(ctx, 8f), Ui.dp(ctx, 6f))
         setTextColor(if (selected) Ui.primary(ctx) else Ui.onSurfaceVariant(ctx))
-        background = Ui.rounded(Ui.surfaceHigh(ctx), 18f, ctx).apply {
+        background = Ui.rounded(Ui.chipSurface(ctx), 16f, ctx).apply {
             if (selected) setStroke(Ui.dp(ctx, 1.2f), Ui.primary(ctx))
         }
-        layoutParams = LinearLayout.LayoutParams(
-            LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT
-        ).apply { marginEnd = Ui.dp(ctx, 8f) }
+        layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+        isClickable = true
         setOnClickListener { onClick() }
     }
 
-    /** One of the two buttons under the ayah: an icon and its words, in the page's own style. */
+    /** One of the two buttons: an icon and its words, in the page's own style. */
     private fun actionButton(text: String, iconRes: Int, onClick: () -> Unit) = TextView(this).apply {
         val ctx = this@TafsirActivity
         setText(text)
         textSize = 12.5f
-        typeface = com.abobakerahmed.rafiq.ui.Fonts.bold(ctx)
+        typeface = Fonts.bold(ctx)
         setTextColor(Ui.primary(ctx))
         gravity = Gravity.CENTER
         val mark = androidx.core.content.ContextCompat.getDrawable(ctx, iconRes)
@@ -128,7 +175,7 @@ class TafsirActivity : BaseActivity() {
         mark?.setTint(Ui.primary(ctx))
         setCompoundDrawables(mark, null, null, null)
         compoundDrawablePadding = Ui.dp(ctx, 6f)
-        setPadding(Ui.dp(ctx, 6f), Ui.dp(ctx, 8f), Ui.dp(ctx, 6f), Ui.dp(ctx, 8f))
+        setPadding(Ui.dp(ctx, 6f), Ui.dp(ctx, 10f), Ui.dp(ctx, 6f), Ui.dp(ctx, 10f))
         layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
         isClickable = true
         setOnClickListener { onClick() }
@@ -155,95 +202,127 @@ class TafsirActivity : BaseActivity() {
     }
 
     private fun render() {
+        headerHost.removeAllViews()
         holder.removeAllViews()
+        footerHost.removeAllViews()
         val ctx = this
         val last = Quran.verses(ctx).count { it.surah == surah }
 
-        // Header card: title, reference and the two sources.
-        val head = card()
-        val hc = column()
-        // «تفسير : المائدة » 1 / 120» on one line, the surah and the ayah's place in it beside the title.
+        // The pinned header: the label, the sura and the ayah's place, then the two sources.
+        val head = card(6)
+        val hc = column(10f, 8f)
         hc.addView(label(
-            getString(R.string.tafsir_title) + " : " + Quran.surahName(ctx, surah) + " » " +
-                TimeFmt.digits(ayah.toString()) + " / " + TimeFmt.digits(last.toString()),
-            18f, Ui.primary(ctx), R.font.amiri_bold
-        ).apply { maxLines = 2 })
-        // The three sources share the row evenly, so none of them is pushed off the edge.
+            getString(
+                R.string.tafsir_header_fmt,
+                getString(R.string.tafsir_title),
+                Quran.surahName(ctx, surah),
+                TimeFmt.digits(ayah.toString()),
+                TimeFmt.digits(last.toString())
+            ),
+            14f, Ui.primary(ctx)
+        ).apply { maxLines = 1 })
         val chips = LinearLayout(ctx).apply {
             orientation = LinearLayout.HORIZONTAL
-            setPadding(0, Ui.dp(ctx, 10f), 0, 0)
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(0, Ui.dp(ctx, 8f), 0, 0)
         }
-        for (s in Source.entries) chips.addView(chip(getString(s.titleRes), s == source) { source = s; render() }.apply {
-            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
-                marginEnd = Ui.dp(ctx, 6f)
+        for ((index, s) in Source.entries.withIndex()) {
+            if (index > 0) {
+                chips.addView(verticalLine(16).apply {
+                    layoutParams = LinearLayout.LayoutParams(
+                        Ui.dp(ctx, 1f), Ui.dp(ctx, 16f)
+                    ).apply { marginStart = Ui.dp(ctx, 4f); marginEnd = Ui.dp(ctx, 4f) }
+                })
             }
-            textSize = 12.5f
-            setPadding(Ui.dp(ctx, 4f), Ui.dp(ctx, 7f), Ui.dp(ctx, 4f), Ui.dp(ctx, 7f))
-            maxLines = 1
-        })
+            chips.addView(chip(getString(R.string.tafsir_body_fmt, getString(s.titleRes)), s == source) {
+                source = s
+                render()
+            })
+        }
         hc.addView(chips)
         head.addView(hc)
-        holder.addView(head)
+        headerHost.addView(head)
 
-        // The ayah.
-        val verse = card()
-        val vc = column()
-        vc.addView(label(Quran.verse(ctx, surah, ayah), 22f, Ui.onSurface(ctx), R.font.amiri_quran).apply {
+        // The ayah itself.
+        val verse = card(8)
+        val vc = column(12f, 10f)
+        // The verse is set in the same face as the mushaf page, so it reads the same in both places.
+        // The ayah is sacred text. The Hafs face gets the two substitutions it needs; any other
+        // face takes the verse exactly as stored.
+        val rawVerse = Quran.verse(ctx, surah, ayah)
+        val verseText = if (Fonts.isUthmaniFace(ctx, prefs.mushafFace))
+            com.abobakerahmed.rafiq.core.ArabicText.forHafs(rawVerse) else rawVerse
+        vc.addView(label(verseText, 19f, Ui.onSurface(ctx)).apply {
             gravity = Gravity.CENTER
-            setLineSpacing(0f, 1.5f)
+            typeface = Fonts.mushafFace(ctx, prefs.mushafFace, prefs.appFont)
+            tag = Fonts.KEEP_TAG
+            // Compact: the ayah is a card of its own, and its lines sit close enough to read as one
+            // passage instead of a column of separate lines.
+            setLineSpacing(0f, 1.15f)
         })
         verse.addView(vc)
         holder.addView(verse)
 
-        // Share and copy under the ayah, on a card of their own with air above and below it.
-        val actions = card()
-        val ac = column()
+        // Copy and share, side by side with a line between them.
+        val actions = card(8)
+        val ac = column(6f, 2f)
         val buttons = LinearLayout(ctx).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            setPadding(0, Ui.dp(ctx, 6f), 0, Ui.dp(ctx, 6f))
         }
-        buttons.addView(actionButton(
-            getString(R.string.tafsir_share), R.drawable.ic_share
-        ) { shareVerse() })
-        buttons.addView(actionButton(
-            getString(R.string.tafsir_copy), R.drawable.ic_copy
-        ) { copyVerse() })
+        buttons.addView(actionButton(getString(R.string.tafsir_copy), R.drawable.ic_copy) { copyVerse() })
+        buttons.addView(verticalLine(20))
+        buttons.addView(actionButton(getString(R.string.tafsir_share), R.drawable.ic_share) { shareVerse() })
         ac.addView(buttons)
         actions.addView(ac)
-        actions.layoutParams = (actions.layoutParams as LinearLayout.LayoutParams).apply {
-            topMargin = Ui.dp(ctx, 10f)
-            bottomMargin = Ui.dp(ctx, 10f)
-        }
         holder.addView(actions)
 
-        // The tafsir text.
-        val body = card()
-        val bc = column()
-        bc.addView(label(getString(R.string.tafsir_body_fmt, getString(source.titleRes)), 13f, Ui.primary(ctx), R.font.readex_pro))
-        bc.addView(label(text(ctx, source, surah, ayah), 16f, Ui.onSurface(ctx)).apply {
+        // The tafsir, in the face and size he chose, small enough to read a whole passage at once.
+        val body = card(4)
+        val bc = column(12f, 10f)
+        bc.addView(label(getString(R.string.tafsir_body_fmt, getString(source.titleRes)), 12.5f, Ui.primary(ctx)))
+        val tafsirFace = Fonts.mushafFace(ctx, prefs.tafsirFace, prefs.appFont)
+        val tafsirSize = 13f * (prefs.tafsirTextScale.coerceIn(50, 200) / 100f)
+        // The stored text carries marks no letter stands under, and the faces other than the
+        // Uthmani one cannot draw the Quranic marks at all. Both are settled before it is drawn,
+        // so a mark can never come out as a broken dot in the middle of a word.
+        val tafsirText = com.abobakerahmed.rafiq.core.ArabicText.forFace(
+            text(ctx, source, surah, ayah), Fonts.isUthmaniFace(ctx, prefs.tafsirFace)
+        )
+        bc.addView(label(tafsirText, tafsirSize, Ui.onSurface(ctx)).apply {
+            typeface = tafsirFace
             setLineSpacing(0f, 1.45f)
-            setPadding(0, Ui.dp(ctx, 8f), 0, Ui.dp(ctx, 8f))
+            setPadding(0, Ui.dp(ctx, 6f), 0, Ui.dp(ctx, 6f))
         })
-        bc.addView(label(getString(source.authorRes), 12f, Ui.onSurfaceVariant(ctx)))
+        bc.addView(label(getString(source.authorRes), 11f, Ui.onSurfaceVariant(ctx)))
         body.addView(bc)
         holder.addView(body)
 
-        // Previous and next ayah.
-        val nav = LinearLayout(ctx).apply { orientation = LinearLayout.HORIZONTAL }
-        val prev = card().apply { isClickable = true; setOnClickListener { if (ayah > 1) { ayah--; render() } } }
-        val next = card().apply { isClickable = true; setOnClickListener { if (ayah < last) { ayah++; render() } } }
-        val labels = listOf(getString(R.string.tafsir_prev), getString(R.string.tafsir_next))
-        for ((index, c) in listOf(prev, next).withIndex()) {
-            c.layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
-                bottomMargin = Ui.dp(ctx, 10f)
-                if (index == 0) marginStart = Ui.dp(ctx, 5f) else marginEnd = Ui.dp(ctx, 5f)
-            }
-            c.addView(column().apply {
-                addView(label(labels[index], 14f, Ui.onSurface(ctx), R.font.readex_pro).apply { gravity = Gravity.CENTER })
-            })
-            nav.addView(c)
+        // The two neighbouring ayahs, pinned at the foot of the screen: they belong to the page, not
+        // to the passage, so their place never moves with the length of the tafsir.
+        val nav = LinearLayout(ctx).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
         }
-        holder.addView(nav)
+        val labels = listOf(getString(R.string.tafsir_prev), getString(R.string.tafsir_next))
+        val enabled = listOf(ayah > 1, ayah < last)
+        for ((index, text) in labels.withIndex()) {
+            val step = if (index == 0) -1 else 1
+            val on = enabled[index]
+            val navCard = card(0).apply {
+                layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
+                    if (index == 0) marginEnd = Ui.dp(ctx, 5f) else marginStart = Ui.dp(ctx, 5f)
+                }
+                isClickable = on
+                isEnabled = on
+                alpha = if (on) 1f else 0.45f
+                setOnClickListener { if (on) { ayah += step; render() } }
+            }
+            navCard.addView(column(10f, 11f).apply {
+                addView(label(text, 13.5f, Ui.primary(ctx)).apply { gravity = Gravity.CENTER })
+            })
+            nav.addView(navCard)
+        }
+        footerHost.addView(nav)
     }
 }

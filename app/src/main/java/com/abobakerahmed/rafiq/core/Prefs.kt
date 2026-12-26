@@ -6,8 +6,46 @@ import android.content.SharedPreferences
 /** Everything the app remembers, in one place. */
 class Prefs(context: Context) {
 
+    private val app: Context = context.applicationContext
+
     val sp: SharedPreferences =
-        context.applicationContext.getSharedPreferences(FILE, Context.MODE_PRIVATE)
+        app.getSharedPreferences(FILE, Context.MODE_PRIVATE)
+
+    /**
+     * The app's accent as the theme draws it: the light shade on a light theme, the dark one on a
+     * dark theme. One place resolves it, so nothing has to carry a hardcoded gold.
+     */
+    /** The accent the widget paints: its own gold when the app accent is gold, the accent otherwise. */
+    fun widgetAccentColour(dark: Boolean): Int =
+        if (accent == Accent.GOLD) WidgetColours.gold(app, dark) else accentColour(dark)
+
+    fun accentColour(dark: Boolean): Int = androidx.core.content.ContextCompat.getColor(
+        app, if (dark) accent.colorResDark else accent.colorRes
+    )
+
+    init {
+        // A position written as 0/0 by an older import is cleared here, so the app falls back to
+        // the city instead of showing 0.0000 for ever.
+        if (latitude == 0f && longitude == 0f) {
+            sp.edit().remove("lat").remove("lon").apply()
+        }
+        // The widget's automatic colours keep their own values: the accent, the text and the frame
+        // resolve one way and the background the other, as he set out. Nothing is migrated here.
+        // First run, and after the app's data is cleared: the defaults are his own settings, taken
+        // from the backup he sent, not whatever the code happened to start with.
+        // Only a file with nothing in it is a first run. A phone that already holds his settings
+        // never has the Cairo default written over its own position.
+        val firstRun = sp.all.isEmpty() && !sp.getBoolean(KEY_DEFAULTS_APPLIED, false)
+        if (firstRun) {
+            val json = runCatching {
+                context.applicationContext.assets.open("defaults.json")
+                    .bufferedReader().use { it.readText() }
+            }.getOrNull()
+            if (json != null && SettingsBackup.apply(this, json)) {
+                sp.edit().putBoolean(KEY_DEFAULTS_APPLIED, true).apply()
+            }
+        }
+    }
 
     var theme: ThemeMode
         get() = enumOf(sp.getString(KEY_THEME, null), ThemeMode.SYSTEM)
@@ -16,6 +54,15 @@ class Prefs(context: Context) {
     var accent: Accent
         get() = enumOf(sp.getString(KEY_ACCENT, null), Accent.GOLD)
         set(v) = sp.edit().putString(KEY_ACCENT, v.name).apply()
+
+    /** The id Android's DownloadManager gave the update download, or -1 when there is none. */
+    var updateDownloadId: Long
+        get() = sp.getLong("update_download_id", -1L)
+        set(v) = sp.edit().putLong("update_download_id", v).apply()
+
+    /** The accent name exactly as it was saved, even if the palette no longer offers it. */
+    val accentName: String?
+        get() = sp.getString(KEY_ACCENT, null)
 
     var lang: AppLang
         get() = enumOf(sp.getString(KEY_LANG, null), AppLang.ARABIC)
@@ -46,6 +93,11 @@ class Prefs(context: Context) {
     var highLat: HighLat
         get() = enumOf(sp.getString(KEY_HIGHLAT, null), HighLat.NONE)
         set(v) = sp.edit().putString(KEY_HIGHLAT, v.name).apply()
+
+    /** The ground the place stands on, in metres above sea level: it moves sunrise and sunset. */
+    var elevation: Int
+        get() = sp.getInt("elevation", 0).coerceIn(0, 4000)
+        set(v) = sp.edit().putInt("elevation", v.coerceIn(0, 4000)).apply()
 
     var hijriOffset: Int
         get() = sp.getInt(KEY_HIJRI_OFFSET, 0)
@@ -83,9 +135,37 @@ class Prefs(context: Context) {
         sp.edit().putBoolean("screen_" + scope + "_" + key, value).apply()
     }
 
-    /** Whether the month's occasions are folded under their header. */
+    /** What the volume keys do on the adhan and alarm screens: 0 nothing, 1 stop, 2 mute, 3 snooze, 4 ignore. */
+    var volumeAction: Int
+        get() = sp.getInt("volume_action", 0)
+        set(v) = sp.edit().putInt("volume_action", v).apply()
+
+    /** Whether the per-phone instructions are open. Folded by default. */
+    var oemOpen: Boolean
+        get() = sp.getBoolean("oem_open", false)
+        set(v) = sp.edit().putBoolean("oem_open", v).apply()
+
+    /** Whether the selected day's occasions are open under their own header. */
+    /**
+     * Which occasions the calendar's own card shows: 0 hides them all, 1 today's, 2 the weekly ones,
+     * 3 the monthly ones, 4 the yearly ones, 5 all of them. Hidden by default, as he asked.
+     */
+    var calendarOccasionFilter: Int
+        get() = sp.getInt("calendar_occasion_filter", 0)
+        set(v) = sp.edit().putInt("calendar_occasion_filter", v).apply()
+
+    /** The tab he was on, and where the settings page was scrolled: both survive the process. */
+    var lastTabId: Int
+        get() = sp.getInt("last_tab_id", 0)
+        set(v) = sp.edit().putInt("last_tab_id", v).apply()
+
+    var lastSettingsScroll: Int
+        get() = sp.getInt("last_settings_scroll", 0)
+        set(v) = sp.edit().putInt("last_settings_scroll", v).apply()
+
+    /** Whether the month's occasions are folded under their header. Folded to begin with. */
     var occasionsCollapsed: Boolean
-        get() = sp.getBoolean(KEY_OCCASIONS_COLLAPSED, false)
+        get() = sp.getBoolean(KEY_OCCASIONS_COLLAPSED, true)
         set(v) = sp.edit().putBoolean(KEY_OCCASIONS_COLLAPSED, v).apply()
 
     /** When on, turning a prayer's alert off asks first, so a stray tap cannot silence a prayer. */
@@ -113,7 +193,12 @@ class Prefs(context: Context) {
         set(v) = sp.edit().putBoolean(KEY_ADHKAR_FAVOURITES_ONLY, v).apply()
 
     var appFont: Int
-        get() = sp.getInt(KEY_APP_FONT, 0).let { if (it in 0..3) it else 0 }
+        // The app's own face list is the same six as every other setting, so «خط أميري قرآن» and
+        // «خط التطبيق» must survive the read-back too. Clamping at the fourth turned both into
+        // «ريدكس برو» the moment the page reloaded.
+        get() = sp.getInt(KEY_APP_FONT, 0).let {
+            if (it in 0..com.abobakerahmed.rafiq.ui.Fonts.FONT_LAST) it else 0
+        }
         set(v) = sp.edit().putInt(KEY_APP_FONT, v).apply()
 
     /** A font file the user brought from the phone, copied into app storage. */
@@ -169,23 +254,87 @@ class Prefs(context: Context) {
         get() = sp.getInt(KEY_SALAWAT_DAYS, 0x7F) and 0x7F
         set(v) = sp.edit().putInt(KEY_SALAWAT_DAYS, v and 0x7F).apply()
 
+    /** The tafsir's face: the same four choices the other font settings offer, Uthmani first. */
+    var tafsirFace: Int
+        get() = sp.getInt(KEY_TAFSIR_FACE, 1)
+        set(v) = sp.edit().putInt(KEY_TAFSIR_FACE, v).apply()
+
+    /** Text size percentage for the tafsir page, 100 = the size it ships with. */
+    var tafsirTextScale: Int
+        get() = sp.getInt(KEY_TAFSIR_SCALE, 100)
+        set(v) = sp.edit().putInt(KEY_TAFSIR_SCALE, v).apply()
+
+    /** The adhkar alerts: one master switch, then a mode and a time for each of the four groups. */
+    var adhkarAlertsOn: Boolean
+        get() = sp.getBoolean("adhkar_alerts_on", false)
+        set(v) = sp.edit().putBoolean("adhkar_alerts_on", v).apply()
+
+    fun adhkarMode(group: String): Int = sp.getInt("adhkar_mode_" + group, 0)
+    fun setAdhkarMode(group: String, value: Int) = sp.edit().putInt("adhkar_mode_" + group, value).apply()
+    fun adhkarMinute(group: String): Int = sp.getInt("adhkar_minute_" + group, 6 * 60 + 30)
+    fun setAdhkarMinute(group: String, value: Int) = sp.edit().putInt("adhkar_minute_" + group, value).apply()
+    fun adhkarOffset(group: String): Int = sp.getInt("adhkar_offset_" + group, 30)
+    fun setAdhkarOffset(group: String, value: Int) = sp.edit().putInt("adhkar_offset_" + group, value).apply()
+
+    /** Which prayer, or sun event, an adhkar alert hangs off: «all», a prayer name, «sunrise» or «duha». */
+    fun adhkarTarget(group: String): String = sp.getString("adhkar_target_" + group, "all") ?: "all"
+    fun setAdhkarTarget(group: String, value: String) =
+        sp.edit().putString("adhkar_target_" + group, value).apply()
+
+    /** The fasting alerts: one master switch, then a mode and a time for each of the five fasts. */
+    var fastingAlertsOn: Boolean
+        get() = sp.getBoolean("fasting_alerts_on", false)
+        set(v) = sp.edit().putBoolean("fasting_alerts_on", v).apply()
+
+    fun fastingMode(key: String): Int = sp.getInt("fasting_mode_" + key, 0)
+    fun setFastingMode(key: String, value: Int) = sp.edit().putInt("fasting_mode_" + key, value).apply()
+    fun fastingMinute(key: String): Int = sp.getInt("fasting_minute_" + key, 60)
+    fun setFastingMinute(key: String, value: Int) = sp.edit().putInt("fasting_minute_" + key, value).apply()
+
+    /** Which prayer a fasting alert follows, when it follows one. */
+    fun fastingTarget(key: String): String = sp.getString("fasting_target_" + key, "isha") ?: "isha"
+    fun setFastingTarget(key: String, value: String) = sp.edit().putString("fasting_target_" + key, value).apply()
+
+    /** How many minutes from that prayer the fasting alert rings. */
+    fun fastingOffset(key: String): Int = sp.getInt("fasting_offset_" + key, 60)
+    fun setFastingOffset(key: String, value: Int) = sp.edit().putInt("fasting_offset_" + key, value).apply()
+
+    /** The sound the fasting alert rings with: the suhoor tone until he picks another. */
+    var soundFasting: String
+        get() = sp.getString(KEY_SOUND_FASTING, SoundStore.BUNDLED_SUHOOR)!!
+        set(v) = sp.edit().putString(KEY_SOUND_FASTING, v).apply()
+
     var mushafFont: Int
         get() = sp.getInt(KEY_MUSHAF_FONT, 0)
         set(v) = sp.edit().putInt(KEY_MUSHAF_FONT, v).apply()
 
     /** The adhkar face, independent of the app and the mushaf. */
     var adhkarFont: Int
-        get() = sp.getInt(KEY_ADHKAR_FONT, 1).let { if (it in 0..3) it else 1 }
+        // The adhkar face accepts «خط التطبيق» as well as the four faces, so the range runs to the
+        // app-font id. Clamping it at the fourth was why that choice never stuck: it was written and
+        // then read back as «العثماني».
+        get() = sp.getInt(KEY_ADHKAR_FONT, 1).let {
+            if (it in 0..com.abobakerahmed.rafiq.ui.Fonts.FONT_LAST) it else 1
+        }
         set(v) = sp.edit().putInt(KEY_ADHKAR_FONT, v).apply()
 
     /** Text size percentages, 100 = the size the app ships with. */
     var appTextScale: Int
-        get() = sp.getInt(KEY_APP_TEXT_SCALE, 100)
-        set(v) = sp.edit().putInt(KEY_APP_TEXT_SCALE, v).apply()
+        get() = sp.getInt(KEY_APP_TEXT_SCALE, 100).coerceIn(80, 130)
+        set(v) = sp.edit().putInt(KEY_APP_TEXT_SCALE, v.coerceIn(80, 130)).apply()
 
     var mushafTextScale: Int
         get() = sp.getInt(KEY_MUSHAF_TEXT_SCALE, 100)
         set(v) = sp.edit().putInt(KEY_MUSHAF_TEXT_SCALE, v).apply()
+
+    /**
+     * The printed page's own size. It is a separate number on purpose: he set 120% in the free
+     * view, switched to the printed mushaf and found the printed page carrying that zoom and
+     * stretched, so the two modes now keep their own value and print starts at its normal 100%.
+     */
+    var mushafPrintScale: Int
+        get() = sp.getInt(KEY_MUSHAF_PRINT_SCALE, 100)
+        set(v) = sp.edit().putInt(KEY_MUSHAF_PRINT_SCALE, v).apply()
 
     var adhkarTextScale: Int
         get() = sp.getInt(KEY_ADHKAR_TEXT_SCALE, 100)
@@ -229,7 +378,7 @@ class Prefs(context: Context) {
         get() = sp.getInt(KEY_WIDGET_BG_COLOR, 0xFF1A1A1A.toInt())
         set(v) = sp.edit().putInt(KEY_WIDGET_BG_COLOR, v).apply()
 
-    /** How solid the widget's own background is, 0 to 100. */
+    /** How transparent the widget's own background is: 0 is solid, 100 is invisible. */
     var widgetOpacity: Int
         get() = sp.getInt(KEY_WIDGET_OPACITY, 100).coerceIn(0, 100)
         set(v) = sp.edit().putInt(KEY_WIDGET_OPACITY, v.coerceIn(0, 100)).apply()
@@ -247,14 +396,24 @@ class Prefs(context: Context) {
         get() = sp.getInt("widget_radius_pct", 22)
         set(value) = sp.edit().putInt("widget_radius_pct", value.coerceIn(0, 100)).apply()
 
+    /** The colour of the card's border, alpha included. */
+    var widgetBorderColor: Int
+        get() = sp.getInt("widget_border_color", 0x40FFFFFF)
+        set(value) = sp.edit().putInt("widget_border_color", value).apply()
+
     /** The card's border thickness as a percent of the old 1dp line, 0 to 100. */
     var widgetBorderPct: Int
         get() = sp.getInt("widget_border_pct", 30)
         set(value) = sp.edit().putInt("widget_border_pct", value.coerceIn(0, 100)).apply()
 
+    /** What a tap on the widget does: 0 nothing, 1 the app, 2 the widget settings, 3 refresh. */
+    var widgetTapAction: Int
+        get() = sp.getInt("widget_tap_action", 1).coerceIn(0, 3)
+        set(value) = sp.edit().putInt("widget_tap_action", value.coerceIn(0, 3)).apply()
+
     /** The colour the widget marks the current prayer with. */
     var widgetAccent: Int
-        get() = sp.getInt("widget_accent", 0xFFD7AA77.toInt())
+        get() = sp.getInt("widget_accent", WidgetColours.ACCENT)
         set(value) = sp.edit().putInt("widget_accent", value).apply()
 
     /** Text size in percent of the widget's own default. */
@@ -268,9 +427,20 @@ class Prefs(context: Context) {
         get() = sp.getString("widget_error", "") ?: ""
         set(v) = sp.edit().putString("widget_error", v).apply()
 
-    var widgetFont: Int
-        get() = sp.getInt(KEY_WIDGET_FONT, 0)
-        set(v) = sp.edit().putInt(KEY_WIDGET_FONT, v).apply()
+    /** What the last widget update actually sent, and when: the phone's own answer to «is it alive». */
+    var widgetLastUpdate: String
+        get() = sp.getString("widget_last_update", "") ?: ""
+        set(v) = sp.edit().putString("widget_last_update", v).apply()
+
+    /** The launcher icon he chose: an index into [AppIcon.VARIANTS]. */
+    /** What the last icon switch said, empty when it took: the phone's own answer, kept for me. */
+    var iconSwitchError: String
+        get() = sp.getString("icon_switch_error", "") ?: ""
+        set(v) = sp.edit().putString("icon_switch_error", v).apply()
+
+    var appIcon: Int
+        get() = sp.getInt("app_icon", 0)
+        set(value) = sp.edit().putInt("app_icon", value).apply()
 
     /** How often the widget redraws itself, in hours. */
     var widgetRefreshHours: Int
@@ -278,6 +448,10 @@ class Prefs(context: Context) {
         set(v) = sp.edit().putInt(KEY_WIDGET_REFRESH, v.coerceIn(1, 24)).apply()
 
     /** A custom Gregorian pattern, used when gregFormat is 4. */
+    var hijriCustom: String
+        get() = sp.getString("hijri_custom", "dd/MM/yyyy") ?: "dd/MM/yyyy"
+        set(v) = sp.edit().putString("hijri_custom", v).apply()
+
     var gregCustom: String
         get() = sp.getString(KEY_GREG_CUSTOM, "dd/MM/yyyy") ?: "dd/MM/yyyy"
         set(v) = sp.edit().putString(KEY_GREG_CUSTOM, v).apply()
@@ -381,6 +555,55 @@ class Prefs(context: Context) {
         get() = sp.getBoolean(KEY_PRE_ENABLED, false)
         set(v) = sp.edit().putBoolean(KEY_PRE_ENABLED, v).apply()
 
+    /** The settings section he is on, or null when he is not in one. */
+    var lastSettingsSection: String?
+        get() = sp.getString(KEY_LAST_SECTION, null)
+        set(v) = sp.edit().putString(KEY_LAST_SECTION, v).apply()
+
+    /** The name of the font file he loaded, so the row can show it instead of the generic label. */
+    var fontFileName: String
+        get() = sp.getString(KEY_FONT_FILE_NAME, "") ?: ""
+        set(v) = sp.edit().putString(KEY_FONT_FILE_NAME, v).apply()
+
+    /** When the app last started with the picked font file, 0 when there is no trial running. */
+    var fontTrialAt: Long
+        get() = sp.getLong(KEY_FONT_TRIAL, 0L)
+        set(v) = sp.edit().putLong(KEY_FONT_TRIAL, v).apply()
+
+    /** The phone's own density, as the app found it before it scaled anything. */
+    var baseDensityDpi: Int
+        get() = sp.getInt(KEY_BASE_DENSITY, 0)
+        set(v) = sp.edit().putInt(KEY_BASE_DENSITY, v).apply()
+
+    /** Silent at prayer: off until he turns it on. */
+    var silentEnabled: Boolean
+        get() = sp.getBoolean(KEY_SILENT_ON, false)
+        set(v) = sp.edit().putBoolean(KEY_SILENT_ON, v).apply()
+
+    /** The prayers the silence applies to, by the app's own prayer keys. All of them by default. */
+    var silentPrayers: Set<String>
+        get() = sp.getStringSet(KEY_SILENT_PRAYERS, setOf("fajr", "dhuhr", "asr", "maghrib", "isha")) ?: emptySet()
+        set(v) = sp.edit().putStringSet(KEY_SILENT_PRAYERS, v).apply()
+
+    /**
+     * How long the silence lasts after this prayer's own adhan. It belongs to the prayer, so each one
+     * can have its own length: a short silence after الظهر and a longer one after العشاء.
+     */
+    fun silentMinutesFor(prayerKey: String): Int = sp.getInt(KEY_SILENT_MINUTES + "_" + prayerKey, 20)
+
+    fun setSilentMinutesFor(prayerKey: String, minutes: Int) =
+        sp.edit().putInt(KEY_SILENT_MINUTES + "_" + prayerKey, minutes.coerceIn(1, 180)).apply()
+
+    /** The ringer the phone was on before the app silenced it, or -1 when it is not silencing. */
+    var silentSavedRinger: Int
+        get() = sp.getInt(KEY_SILENT_SAVED_RINGER, -1)
+        set(v) = sp.edit().putInt(KEY_SILENT_SAVED_RINGER, v).apply()
+
+    /** When the silence the app set ends, in wall-clock milliseconds; 0 when nothing is silenced. */
+    var silentEndsAt: Long
+        get() = sp.getLong(KEY_SILENT_ENDS_AT, 0L)
+        set(v) = sp.edit().putLong(KEY_SILENT_ENDS_AT, v).apply()
+
     var preAdhanMinutes: Int
         get() = sp.getInt(KEY_PRE_MINUTES, 15)
         set(v) = sp.edit().putInt(KEY_PRE_MINUTES, v).apply()
@@ -444,7 +667,12 @@ class Prefs(context: Context) {
     /** The place name in the language the interface is using. */
     fun placeLabel(arabic: Boolean): String? = if (arabic) locationLabel ?: locationLabelEn else locationLabelEn ?: locationLabel
 
-    val hasLocation: Boolean get() = !latitude.isNaN() && !longitude.isNaN()
+    /**
+     * A real position, not just two numbers: an old settings file could leave 0/0 here, and that
+     * is the null island, not a place on earth. Both zeros are treated as no location at all.
+     */
+    val hasLocation: Boolean
+        get() = !latitude.isNaN() && !longitude.isNaN() && !(latitude == 0f && longitude == 0f)
 
     /** "device", "city" or "manual". */
     var locationMode: String
@@ -501,7 +729,9 @@ class Prefs(context: Context) {
      * attributes when it is created and will not change them afterwards.
      */
     var alertStream: Int
-        get() = sp.getInt(KEY_ALERT_STREAM, 0)
+        // «صوت المنبه» is where a fresh install starts; it is only the starting value, and any of
+        // the four can be chosen and kept.
+        get() = sp.getInt(KEY_ALERT_STREAM, 1)
         set(v) = sp.edit().putInt(KEY_ALERT_STREAM, v).apply()
 
     /** Epoch millis of the last successful arming pass, and how many alarms it placed. */
@@ -543,12 +773,16 @@ class Prefs(context: Context) {
         private const val KEY_SCREEN_LAYOUT = "screen_layout"
         private const val KEY_SCREEN_SHAPE = "screen_shape"
         private const val KEY_OCCASIONS_COLLAPSED = "occasions_collapsed"
+        private const val KEY_DEFAULTS_APPLIED = "defaults_applied"
         private const val KEY_CONFIRM_ALERT_OFF = "confirm_alert_off"
         private const val KEY_ADHKAR_FAVOURITES = "adhkar_favourites"
         private const val KEY_ADHKAR_FAVOURITES_ONLY = "adhkar_favourites_only"
         private const val KEY_HIJRI_FORMAT = "hijri_format"
         private const val KEY_APP_FONT = "app_font"
         private const val KEY_MUSHAF_FONT = "mushaf_font"
+        private const val KEY_SOUND_FASTING = "sound_fasting"
+        private const val KEY_TAFSIR_FACE = "tafsir_face"
+        private const val KEY_TAFSIR_SCALE = "tafsir_text_scale"
         private const val KEY_MUSHAF_FACE = "mushaf_face"
         private const val KEY_ADHKAR_FONT = "adhkar_font"
         private const val KEY_SOUND_DUA = "sound_dua"
@@ -567,7 +801,9 @@ class Prefs(context: Context) {
         private const val KEY_SALAWAT_QUIET_TO = "salawat_quiet_to"
         private const val KEY_APP_TEXT_SCALE = "app_text_scale"
         private const val KEY_MUSHAF_TEXT_SCALE = "mushaf_text_scale"
+        private const val KEY_MUSHAF_PRINT_SCALE = "mushaf_print_scale"
         private const val KEY_ADHKAR_TEXT_SCALE = "adhkar_text_scale"
+        private const val KEY_HIJRI_CUSTOM = "hijri_custom"
         private const val KEY_GREG_CUSTOM = "greg_custom"
         private const val KEY_WIDGET_REMAINING = "widget_remaining"
         private const val KEY_WIDGET_DATE = "widget_date"
@@ -583,7 +819,6 @@ class Prefs(context: Context) {
         private const val KEY_WIDGET_BORDER = "widget_border"
         private const val KEY_WIDGET_TEXT_SCALE = "widget_text_scale"
         private const val KEY_WIDGET_REFRESH = "widget_refresh"
-        private const val KEY_WIDGET_FONT = "widget_font"
         private const val KEY_FONT_FILE = "font_file"
         private const val KEY_SHOWN_MASK = "shown_mask"
         private const val KEY_SHOWN_ORDER = "shown_order"
@@ -602,6 +837,33 @@ class Prefs(context: Context) {
         private const val KEY_HIGHLAT = "highlat"
         private const val KEY_HIJRI_OFFSET = "hijri_offset"
         private const val KEY_NOTIFICATIONS = "notifications"
+
+        // Silent at prayer: the switch, which prayers, how long, the window it runs in, and the
+        // ringer the phone was on before the app silenced it (kept across a restart, so a phone is
+        // never left silent because the app was closed mid-window).
+        private const val KEY_SILENT_ON = "silent_on"
+        private const val KEY_SILENT_PRAYERS = "silent_prayers"
+        private const val KEY_SILENT_MINUTES = "silent_minutes"
+        private const val KEY_SILENT_FROM = "silent_from"
+        private const val KEY_SILENT_TO = "silent_to"
+        private const val KEY_SILENT_SAVED_RINGER = "silent_saved_ringer"
+
+        // When the silence the app set ends. Written down with the saved ringer, so a silence left
+        // behind by a reboot, a force-stop or an update can be recognised and undone on the next start.
+        private const val KEY_SILENT_ENDS_AT = "silent_ends_at"
+
+        // The screen's own density, written down the first time the app scales it, so a density
+        // change can always be undone exactly instead of compounding.
+        private const val KEY_BASE_DENSITY = "base_density_dpi"
+
+        // Set while the app is running with a font file he picked, cleared once it has survived. If it
+        // is still set on the next start, that font took the process down and is dropped.
+        private const val KEY_FONT_TRIAL = "font_trial_at"
+
+        // The settings section he was on, so any rebuild — AppCompat's own as well as ours — can put
+        // him back on it instead of dropping him at the settings root.
+        private const val KEY_LAST_SECTION = "last_settings_section"
+        private const val KEY_FONT_FILE_NAME = "font_file_name"
         private const val KEY_PRE_ENABLED = "pre_enabled"
         private const val KEY_PRE_MINUTES = "pre_minutes"
         private const val KEY_IQAMA_ENABLED = "iqama_enabled"

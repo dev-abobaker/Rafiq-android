@@ -27,7 +27,12 @@ import com.google.android.material.button.MaterialButton
 import com.google.android.material.card.MaterialCardView
 
 /** The honest state of everything that keeps the adhan firing, plus what Android cannot do. */
-class ReliableFragment : Fragment() {
+class ReliableFragment : Fragment(), com.abobakerahmed.rafiq.ui.PageRebuild {
+    /** Builds this page again where it stands, from the resources as they are now. */
+    override fun rebuildPage() {
+        runCatching { onViewCreated(requireView(), null) }
+    }
+
 
     private lateinit var prefs: Prefs
     private lateinit var container: LinearLayout
@@ -91,13 +96,11 @@ class ReliableFragment : Fragment() {
             PrayerScheduler.canScheduleExact(ctx),
             getString(R.string.reliable_open)
         ) { openExactAlarmSettings() })
-        content(states).addView(divider())
         content(states).addView(permissionRow(
             getString(R.string.reliable_notifications),
             NotificationManagerCompat.from(ctx).areNotificationsEnabled(),
             getString(R.string.reliable_open)
         ) { openNotificationSettings() })
-        content(states).addView(divider())
         content(states).addView(permissionRow(
             getString(R.string.reliable_battery),
             isBatteryExempt(),
@@ -115,7 +118,7 @@ class ReliableFragment : Fragment() {
                 build()
             }
         }
-        content(armed).addView(rearm, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+        content(armed).addView(rearm, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
             topMargin = Ui.dp(ctx, 10f)
             marginStart = Ui.dp(ctx, 6f)
             bottomMargin = Ui.dp(ctx, 10f)
@@ -123,14 +126,35 @@ class ReliableFragment : Fragment() {
         container.addView(armed)
 
         val oem = card()
-        content(oem).addView(sectionHeader(R.string.reliable_oem_title).apply {
-            setPadding(0, 0, 0, Ui.dp(ctx, 2f))
+        // The title row carries the collapse control, and the card opens folded.
+        val head = LinearLayout(ctx).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            isClickable = true
+            setPadding(0, Ui.dp(ctx, 4f), 0, Ui.dp(ctx, 4f))
+            setOnClickListener {
+                prefs.oemOpen = !prefs.oemOpen
+                build()
+            }
+        }
+        head.addView(sectionHeader(R.string.reliable_oem_title).apply {
+            setPadding(0, 0, 0, 0)
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
         })
-        for (res in listOf(
-            R.string.reliable_oem_xiaomi, R.string.reliable_oem_oppo, R.string.reliable_oem_vivo,
-            R.string.reliable_oem_samsung, R.string.reliable_oem_huawei, R.string.reliable_oem_other
-        )) {
-            content(oem).addView(oemParagraph(getString(res)))
+        head.addView(ImageView(ctx).apply {
+            setImageResource(R.drawable.ic_chevron)
+            imageTintList = android.content.res.ColorStateList.valueOf(Ui.onSurfaceVariant(ctx))
+            rotation = if (prefs.oemOpen) 90f else -90f
+            layoutParams = LinearLayout.LayoutParams(Ui.dp(ctx, 16f), Ui.dp(ctx, 16f))
+        })
+        content(oem).addView(head)
+        if (prefs.oemOpen) {
+            for (res in listOf(
+                R.string.reliable_oem_xiaomi, R.string.reliable_oem_oppo, R.string.reliable_oem_vivo,
+                R.string.reliable_oem_samsung, R.string.reliable_oem_huawei, R.string.reliable_oem_other
+            )) {
+                content(oem).addView(oemParagraph(getString(res)))
+            }
         }
         container.addView(oem)
 
@@ -138,7 +162,20 @@ class ReliableFragment : Fragment() {
         content(limits).addView(sectionHeader(R.string.reliable_limits_title).apply {
             setPadding(0, 0, 0, Ui.dp(ctx, 2f))
         })
-        content(limits).addView(paragraph(getString(R.string.reliable_limits_body), muted = true))
+        // This is the card about what Android will not allow: one small faint line.
+        content(limits).addView(TextView(requireContext()).apply {
+            setText(R.string.reliable_limits_body)
+            textSize = 10.5f
+            maxLines = 1
+            ellipsize = android.text.TextUtils.TruncateAt.END
+            setTextColor(Ui.onSurfaceVariant(requireContext()).let { c ->
+                android.graphics.Color.argb(
+                    150, android.graphics.Color.red(c),
+                    android.graphics.Color.green(c), android.graphics.Color.blue(c)
+                )
+            })
+            setPadding(0, Ui.dp(requireContext(), 2f), 0, Ui.dp(requireContext(), 2f))
+        })
         container.addView(limits)
     }
 
@@ -212,39 +249,40 @@ class ReliableFragment : Fragment() {
      * One device's instructions: the make in the accent, the arrows between the steps in the
      * accent, and the steps themselves faint, so the eye follows the path rather than the words.
      */
-    private fun oemParagraph(text: String): TextView {
-        val ctx = requireContext()
-        val accent = Ui.primary(ctx)
-        val faint = Ui.onSurfaceVariant(ctx)
-        val span = android.text.SpannableStringBuilder(text)
-        val cut = text.indexOf(':')
-        val headEnd = if (cut > 0) cut else text.length
-        span.setSpan(
-            android.text.style.ForegroundColorSpan(accent), 0, headEnd,
-            android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE
-        )
-        val bodyFrom = if (cut > 0) headEnd else 0
-        span.setSpan(
-            android.text.style.ForegroundColorSpan(faint), bodyFrom, text.length,
-            android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE
-        )
-        for (i in text.indices) {
-            if (text[i] == '\u2190') {
-                span.setSpan(
-                    android.text.style.ForegroundColorSpan(accent), i, i + 1,
-                    android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE
+    /**
+     * What Android will not let the app do on each phone maker: one small faint line, the rest of
+     * the instruction a tap away, so the page stays readable and short.
+     */
+    /**
+     * One maker's instruction: the company or phone name in the accent, the arrow and the steps
+     * faint, the whole thing readable at normal size.
+     */
+    private fun oemParagraph(text: String) = TextView(requireContext()).apply {
+        val cut = text.indexOfAny(charArrayOf(':', '：'))
+        if (cut > 0) {
+            val head = android.text.SpannableString(text)
+            head.setSpan(
+                android.text.style.ForegroundColorSpan(Ui.primary(requireContext())),
+                0, cut, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE
+            )
+            val faint = Ui.onSurfaceVariant(requireContext()).let { c ->
+                android.graphics.Color.argb(
+                    150, android.graphics.Color.red(c),
+                    android.graphics.Color.green(c), android.graphics.Color.blue(c)
                 )
             }
+            head.setSpan(
+                android.text.style.ForegroundColorSpan(faint),
+                cut, head.length, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE
+            )
+            this.text = head
+        } else {
+            this.text = text
+            setTextColor(Ui.onSurfaceVariant(requireContext()))
         }
-        // Built here rather than through paragraph(""), whose blank-text guard hides the view and
-        // left this whole section as an empty card.
-        return TextView(requireContext()).apply {
-            setTextAppearance(R.style.TextAppearance_Rafiq_Body)
-            setTextColor(Ui.onSurface(requireContext()))
-            setPadding(0, Ui.dp(requireContext(), 8f), 0, Ui.dp(requireContext(), 8f))
-            setLineSpacing(Ui.dp(requireContext(), 3f).toFloat(), 1f)
-            setText(span, android.widget.TextView.BufferType.SPANNABLE)
-        }
+        textSize = 12f
+        setPadding(0, Ui.dp(requireContext(), 6f), 0, Ui.dp(requireContext(), 2f))
+        setLineSpacing(Ui.dp(requireContext(), 2f).toFloat(), 1f)
     }
 
     private fun paragraph(text: String, muted: Boolean = false) = TextView(requireContext()).apply {

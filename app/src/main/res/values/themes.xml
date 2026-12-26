@@ -4,10 +4,10 @@
     <style name="Theme.Rafiq" parent="Theme.Material3.DayNight.NoActionBar">
         <item name="android:fontFamily">@font/readex_pro</item>
         <item name="fontFamily">@font/readex_pro</item>
-        <item name="colorPrimary">@color/emerald</item>
+        <item name="colorPrimary">@color/gold</item>
         <item name="colorOnPrimary">@color/white</item>
-        <item name="colorPrimaryContainer">@color/emerald_container</item>
-        <item name="colorOnPrimaryContainer">#0A3D2F</item>
+        <item name="colorPrimaryContainer">@color/gold_container</item>
+        <item name="colorOnPrimaryContainer">#17140F</item>
         <item name="colorSecondary">@color/gold</item>
         <item name="colorSecondaryContainer">@color/gold_container</item>
         <item name="colorOnSecondaryContainer">#3A2E12</item>
@@ -24,9 +24,61 @@
         <item name="colorOutlineVariant">@color/outline_light</item>
         <item name="materialCardViewStyle">@style/Widget.Rafiq.Card</item>
         <item name="materialButtonStyle">@style/Widget.Rafiq.Button</item>
+        <item name="materialAlertDialogTheme">@style/ThemeOverlay.Rafiq.Dialog</item>
         <item name="android:statusBarColor">@android:color/transparent</item>
         <item name="android:navigationBarColor">@android:color/transparent</item>
         <item name="android:windowLightStatusBar">true</item>
+    </style>
+
+
+    <!--
+      Every pop-up in the app: the title band in the accent with its own text colour on it, the
+      confirm button in the accent, and tight padding so a list of six lines fits without a screen
+      of empty space around it.
+    -->
+    <style name="Rafiq.AlertDialog.TitlePanel" parent="MaterialAlertDialog.Material3.Title.Panel">
+        <item name="background">@drawable/dialog_title_accent</item>
+        <item name="android:paddingTop">8dp</item>
+        <item name="android:paddingBottom">8dp</item>
+        <item name="android:paddingStart">12dp</item>
+        <item name="android:paddingEnd">12dp</item>
+    </style>
+
+    <style name="Rafiq.AlertDialog.TitleText" parent="MaterialAlertDialog.Material3.Title.Text">
+        <item name="android:textColor">?attr/colorOnPrimary</item>
+        <item name="android:textSize">16sp</item>
+    </style>
+
+    <style name="Rafiq.AlertDialog.Button" parent="Widget.Material3.Button">
+        <item name="backgroundTint">?attr/colorPrimary</item>
+        <item name="android:textColor">?attr/colorOnPrimary</item>
+        <item name="android:insetTop">0dp</item>
+        <item name="android:insetBottom">0dp</item>
+        <item name="android:minHeight">36dp</item>
+        <item name="android:minWidth">64dp</item>
+        <item name="android:textSize">12sp</item>
+    </style>
+
+    <!-- The dialog's own style: the title panel and title text are set here, because the dialog
+         reads them from alertDialogStyle and would otherwise override the theme overlay. -->
+    <!-- The dialog's own body text: the same size, with the lines closer together. -->
+    <style name="Rafiq.AlertDialog.Body" parent="MaterialAlertDialog.Material3.Body.Text">
+        <item name="android:lineSpacingExtra">0dp</item>
+        <item name="android:lineSpacingMultiplier">0.92</item>
+    </style>
+
+    <style name="Rafiq.AlertDialog" parent="MaterialAlertDialog.Material3">
+        <item name="materialAlertDialogTitlePanelStyle">@style/Rafiq.AlertDialog.TitlePanel</item>
+        <item name="materialAlertDialogTitleTextStyle">@style/Rafiq.AlertDialog.TitleText</item>
+    </style>
+
+    <style name="ThemeOverlay.Rafiq.Dialog" parent="ThemeOverlay.Material3.MaterialAlertDialog">
+        <item name="alertDialogStyle">@style/Rafiq.AlertDialog</item>
+        <item name="materialAlertDialogBodyTextStyle">@style/Rafiq.AlertDialog.Body</item>
+        <item name="materialAlertDialogTitlePanelStyle">@style/Rafiq.AlertDialog.TitlePanel</item>
+        <item name="materialAlertDialogTitleTextStyle">@style/Rafiq.AlertDialog.TitleText</item>
+        <item name="buttonBarPositiveButtonStyle">@style/Rafiq.AlertDialog.Button</item>
+        <item name="buttonBarNegativeButtonStyle">@style/Rafiq.AlertDialog.Button</item>
     </style>
 
     <style name="Theme.Rafiq.Adhan" parent="Theme.Material3.Dark.NoActionBar">
@@ -75,5 +127,11 @@
         <item name="colorSurfaceVariant">#101010</item>
         <item name="colorOutline">#262626</item>
         <item name="colorOutlineVariant">#1E1E1E</item>
+    </style>
+
+    <!-- The three-dot menus: the app's own surface and ink, in both themes. -->
+    <style name="RafiqPopupMenu" parent="">
+        <item name="android:popupBackground">?attr/colorSurfaceContainerHigh</item>
+        <item name="android:textColorPrimary">?attr/colorOnSurface</item>
     </style>
 </resources>

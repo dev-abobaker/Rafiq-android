@@ -1,0 +1,279 @@
+{
+ "format": "rafiq-settings",
+ "version": 2,
+ "locationMode": "city",
+ "lat": 0,
+ "lon": 0,
+ "locationLabel": "مصر",
+ "cityName": "القاهرة",
+ "cityLat": 30.06263,
+ "cityLon": 31.24967,
+ "cityTimezone": "Africa/Cairo",
+ "useCityTimezone": true,
+ "prayers": {
+  "FAJR": true,
+  "SUNRISE": true,
+  "DHUHR": true,
+  "ASR": true,
+  "MAGHRIB": true,
+  "ISHA": true
+ },
+ "prefs": {
+  "theme": {
+   "t": "s",
+   "v": "SYSTEM"
+  },
+  "accent": {
+   "t": "s",
+   "v": "GOLD"
+  },
+  "lang": {
+   "t": "s",
+   "v": "SYSTEM"
+  },
+  "app_icon": {
+   "t": "i",
+   "v": 0
+  },
+  "density": {
+   "t": "i",
+   "v": 0
+  },
+  "app_font": {
+   "t": "i",
+   "v": 0
+  },
+  "mushaf_font": {
+   "t": "i",
+   "v": 1
+  },
+  "mushaf_face": {
+   "t": "i",
+   "v": 1
+  },
+  "adhkar_font": {
+   "t": "i",
+   "v": 1
+  },
+  "tafsir_face": {
+   "t": "i",
+   "v": 4
+  },
+  "app_text_scale": {
+   "t": "i",
+   "v": 100
+  },
+  "mushaf_text_scale": {
+   "t": "i",
+   "v": 100
+  },
+  "mushaf_print_scale": {
+   "t": "i",
+   "v": 100
+  },
+  "adhkar_text_scale": {
+   "t": "i",
+   "v": 100
+  },
+  "tafsir_text_scale": {
+   "t": "i",
+   "v": 100
+  },
+  "numerals_western": {
+   "t": "b",
+   "v": true
+  },
+  "time_24": {
+   "t": "b",
+   "v": false
+  },
+  "greg_format": {
+   "t": "i",
+   "v": 0
+  },
+  "hijri_format": {
+   "t": "i",
+   "v": 0
+  },
+  "notifications": {
+   "t": "b",
+   "v": true
+  },
+  "volume_action": {
+   "t": "i",
+   "v": 3
+  },
+  "pre_enabled": {
+   "t": "b",
+   "v": true
+  },
+  "pre_minutes": {
+   "t": "i",
+   "v": 15
+  },
+  "notif_lead_minutes": {
+   "t": "i",
+   "v": 15
+  },
+  "notif_after_minutes": {
+   "t": "i",
+   "v": 1
+  },
+  "notif_lock_dismiss": {
+   "t": "b",
+   "v": false
+  },
+  "confirm_alert_off": {
+   "t": "b",
+   "v": false
+  },
+  "iqama_enabled": {
+   "t": "b",
+   "v": false
+  },
+  "dua_after_adhan": {
+   "t": "b",
+   "v": true
+  },
+  "salawat_on": {
+   "t": "b",
+   "v": false
+  },
+  "adhkar_alerts_on": {
+   "t": "b",
+   "v": true
+  },
+  "fasting_alerts_on": {
+   "t": "b",
+   "v": false
+  },
+  "alert_stream": {
+   "t": "i",
+   "v": 1
+  },
+  "screen_adhan_panel": {
+   "t": "b",
+   "v": false
+  },
+  "screen_adhan_effects": {
+   "t": "b",
+   "v": false
+  },
+  "screen_adhan_layout": {
+   "t": "i",
+   "v": 0
+  },
+  "screen_adhan_font": {
+   "t": "i",
+   "v": 0
+  },
+  "screen_adhan_accent": {
+   "t": "i",
+   "v": 0
+  },
+  "screen_adhan_shape": {
+   "t": "i",
+   "v": 0
+  },
+  "screen_adhan_background": {
+   "t": "i",
+   "v": 0
+  },
+  "screen_alarm_panel": {
+   "t": "b",
+   "v": false
+  },
+  "screen_alarm_effects": {
+   "t": "b",
+   "v": false
+  },
+  "screen_alarm_layout": {
+   "t": "i",
+   "v": 0
+  },
+  "screen_alarm_font": {
+   "t": "i",
+   "v": 0
+  },
+  "screen_alarm_accent": {
+   "t": "i",
+   "v": 0
+  },
+  "screen_alarm_shape": {
+   "t": "i",
+   "v": 0
+  },
+  "screen_alarm_background": {
+   "t": "i",
+   "v": 0
+  },
+  "screen_dua_panel": {
+   "t": "b",
+   "v": false
+  },
+  "screen_dua_effects": {
+   "t": "b",
+   "v": false
+  },
+  "screen_dua_layout": {
+   "t": "i",
+   "v": 0
+  },
+  "screen_dua_font": {
+   "t": "i",
+   "v": 0
+  },
+  "screen_dua_accent": {
+   "t": "i",
+   "v": 0
+  },
+  "screen_dua_shape": {
+   "t": "i",
+   "v": 0
+  },
+  "screen_dua_background": {
+   "t": "i",
+   "v": 0
+  },
+  "widget_accent": {
+   "t": "i",
+   "v": -2643337
+  },
+  "widget_radius_pct": {
+   "t": "i",
+   "v": 100
+  },
+  "widget_bg_color": {
+   "t": "i",
+   "v": 0
+  },
+  "widget_text_color": {
+   "t": "i",
+   "v": 0
+  },
+  "widget_border_color": {
+   "t": "i",
+   "v": 0
+  },
+  "widget_opacity": {
+   "t": "i",
+   "v": 25
+  },
+  "widget_border_pct": {
+   "t": "i",
+   "v": 5
+  },
+  "widget_refresh": {
+   "t": "i",
+   "v": 12
+  },
+  "widget_tap_action": {
+   "t": "i",
+   "v": 1
+  },
+  "smart_wake": {
+   "t": "b",
+   "v": true
+  }
+ }
+}

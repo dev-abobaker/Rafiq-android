@@ -24,6 +24,9 @@
     </style>
 
     <style name="Widget.Rafiq.Button" parent="Widget.Material3.Button">
+        <!-- Every button in the app: the accent behind it, and a text colour that reads on it. -->
+        <item name="backgroundTint">?attr/colorPrimary</item>
+        <item name="android:textColor">?attr/colorOnPrimary</item>
         <item name="shapeAppearance">@style/ShapeAppearance.Rafiq.Pill</item>
         <item name="android:textAppearance">@style/TextAppearance.Rafiq.BodyBold</item>
         <item name="android:paddingLeft">22dp</item>
@@ -42,7 +45,6 @@
     </style>
 
     <style name="TextAppearance.Rafiq.Display" parent="TextAppearance.Material3.HeadlineLarge">
-        <item name="android:fontFamily">@font/amiri_bold</item>
         <item name="android:textSize">40sp</item>
         <item name="android:letterSpacing">0</item>
         <item name="android:lineSpacingMultiplier">1.05</item>
@@ -151,4 +153,7 @@
         <item name="android:gravity">center</item>
         <item name="android:maxLines">1</item>
     </style>
+
+
+
 </resources>

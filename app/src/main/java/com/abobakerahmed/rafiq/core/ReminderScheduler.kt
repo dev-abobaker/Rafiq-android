@@ -36,7 +36,7 @@ object ReminderScheduler {
         val am = context.getSystemService(AlarmManager::class.java) ?: return 0
         val now = System.currentTimeMillis()
         Reminders.dropDuhaDefault(prefs)
-        Reminders.seedSuhoor(context, prefs)
+        // No default reminder is ever added: he asked for none.
         var count = 0
         for (reminder in Reminders.all(prefs)) {
             val pi = intent(context, reminder.id)
@@ -91,6 +91,10 @@ object ReminderScheduler {
 /** Fires one reminder: the full-screen alarm, its notification, and its next occurrence. */
 class ReminderReceiver : android.content.BroadcastReceiver() {
 
+    /** While the adhan sounds, this alert posts without a sound and does not interrupt it. */
+    private fun quiet(): Boolean = AdhanPlaying.on
+
+
     companion object {
         const val ACTION = "com.abobakerahmed.rafiq.REMINDER_ALARM"
         const val EXTRA_SNOOZED = "snoozed"
@@ -116,6 +120,22 @@ class ReminderReceiver : android.content.BroadcastReceiver() {
             context, id, label, timeText, tone,
             reminder?.snooze ?: 10, reminder?.volume ?: Reminders.VOLUME_NOTHING
         )
+        if (AdhanPlaying.on) {
+            // The adhan is sounding: this alert goes out silently instead of talking over it.
+            runCatching {
+                val manager = context.getSystemService(android.app.NotificationManager::class.java)
+                manager?.notify(
+                    500 + (id % 100).toInt(),
+                    Notifications.alertNotification(
+                        context, 500 + (id % 100).toInt(),
+                        Notifications.channelWhileAdhan(context, Notifications.CH_REMINDERS),
+                        Notifications.line(context, label, context.getString(com.abobakerahmed.rafiq.R.string.notif_now), timeText)
+                    )
+                )
+            }
+            ReminderScheduler.arm(context)
+            return
+        }
         val fullScreen = PendingIntent.getActivity(
             context, 90 + (id % 100).toInt(), alarm,
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
@@ -123,8 +143,7 @@ class ReminderReceiver : android.content.BroadcastReceiver() {
         Notifications.alarmNotification(
             context,
             Notifications.ID_REMINDER + (id % 100).toInt(),
-            label,
-            timeText,
+            Notifications.line(context, label, context.getString(com.abobakerahmed.rafiq.R.string.notif_now), timeText),
             fullScreen
         )
         runCatching { context.startActivity(alarm) }

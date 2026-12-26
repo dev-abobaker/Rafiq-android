@@ -32,6 +32,13 @@ class DuaAfterAdhanActivity : AppCompatActivity() {
     }
 
     private var player: MediaPlayer? = null
+
+    /** The volume keys reach this screen through the shared handler, which finds it here. */
+    private val closeReceiver = object : android.content.BroadcastReceiver() {
+        override fun onReceive(context: android.content.Context?, intent: android.content.Intent?) {
+            if (intent?.action == com.abobakerahmed.rafiq.core.SoundScreens.ACTION_CLOSE) finish()
+        }
+    }
     private lateinit var prefs: Prefs
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -39,7 +46,13 @@ class DuaAfterAdhanActivity : AppCompatActivity() {
         prefs = Prefs(this)
         com.abobakerahmed.rafiq.core.ThemeManager.applyTheme(this)
         setContentView(build())
+        androidx.core.content.ContextCompat.registerReceiver(
+            this, closeReceiver,
+            android.content.IntentFilter(com.abobakerahmed.rafiq.core.SoundScreens.ACTION_CLOSE),
+            androidx.core.content.ContextCompat.RECEIVER_NOT_EXPORTED
+        )
         start()
+        publish()
     }
 
     private fun build(): android.view.View {
@@ -59,7 +72,11 @@ class DuaAfterAdhanActivity : AppCompatActivity() {
         content(words).addView(TextView(this).apply {
             setText(R.string.dua_after_adhan_text)
             textSize = 19f
-            typeface = ResourcesCompat.getFont(this@DuaAfterAdhanActivity, R.font.readex_pro)
+            // The app's font, not a pinned one: this screen has no font setting of its own.
+            typeface = com.abobakerahmed.rafiq.ui.Fonts.appFace(
+                this@DuaAfterAdhanActivity,
+                com.abobakerahmed.rafiq.core.Prefs(this@DuaAfterAdhanActivity).appFont
+            )
             setTextColor(Ui.onSurface(this@DuaAfterAdhanActivity))
             setLineSpacing(Ui.dp(this@DuaAfterAdhanActivity, 8f).toFloat(), 1f)
             gravity = Gravity.CENTER
@@ -124,6 +141,19 @@ class DuaAfterAdhanActivity : AppCompatActivity() {
         return inner
     }
 
+    private fun publish() {
+        com.abobakerahmed.rafiq.core.AlarmNow.stream =
+            com.abobakerahmed.rafiq.core.Notifications.attributesOf(this).volumeControlStream
+        com.abobakerahmed.rafiq.core.AlarmNow.silence = {
+            runCatching { player?.stop() }
+            runCatching { finish() }
+        }
+        com.abobakerahmed.rafiq.core.AlarmNow.mute = { runCatching { player?.setVolume(0f, 0f) } }
+        com.abobakerahmed.rafiq.core.AlarmNow.postpone = null
+        com.abobakerahmed.rafiq.core.AlarmNow.playing = player != null
+        com.abobakerahmed.rafiq.core.AlertSession.start(this)
+    }
+
     private fun start() {
         player = runCatching {
             MediaPlayer.create(this, R.raw.dua_after_adhan).apply {
@@ -145,7 +175,20 @@ class DuaAfterAdhanActivity : AppCompatActivity() {
     }
 
     override fun onDestroy() {
+        com.abobakerahmed.rafiq.core.AlarmNow.clear()
+        runCatching { unregisterReceiver(closeReceiver) }
         stop()
+        com.abobakerahmed.rafiq.core.AlertSession.stopIfSilent()
         super.onDestroy()
+    }
+
+    /**
+     * The volume keys on this screen too. The full-screen adhan and the duʿa after it sit on top of
+     * everything else, so without this the key reached no handler of ours at all and a press did
+     * nothing while the sound played.
+     */
+    override fun onKeyDown(keyCode: Int, event: android.view.KeyEvent?): Boolean {
+        if (com.abobakerahmed.rafiq.core.VolumeActions.handle(this, keyCode)) return true
+        return super.onKeyDown(keyCode, event)
     }
 }

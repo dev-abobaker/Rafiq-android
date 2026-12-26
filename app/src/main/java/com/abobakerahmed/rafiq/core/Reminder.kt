@@ -42,12 +42,18 @@ object Reminders {
     const val VOLUME_MUTE = 1
     const val VOLUME_SNOOZE = 2
     const val VOLUME_STOP = 3
+    /** The press is left alone: the phone's own volume changes and the alert does nothing. */
+    const val VOLUME_IGNORE = 4
+    /** The keys change the alarm's own volume, which is what they do on any other alarm. */
+    const val VOLUME_LEVEL = 5
 
     const val SUHOOR_ID = 1L
     const val LAST_THIRD = "LASTTHIRD"
     /** Duha and the Islamic midnight are times of the day, not prayers, but they alert like one. */
     const val DUHA = "DUHA"
     const val MIDNIGHT = "MIDNIGHT"
+    /** «كل الصلوات»: one reminder that comes back at every prayer, not five separate ones. */
+    const val ALL = "all"
     private const val KEY = "reminders_json"
     private const val SEEDED = "suhoor_seeded"
     private const val DUHA_DROPPED = "duha_default_dropped"
@@ -123,7 +129,8 @@ object Reminders {
         val lastThird = reminder.prayer == LAST_THIRD
         val duha = reminder.prayer == DUHA
         val midnight = reminder.prayer == MIDNIGHT
-        val derived = lastThird || duha || midnight
+        val everyPrayer = reminder.prayer.equals(ALL, true)
+        val derived = lastThird || duha || midnight || everyPrayer
         val prayer = if (derived) null else reminder.prayerValue
         if (!derived && prayer == null) return null
         val delta = reminder.offset.coerceAtLeast(0) * 60_000L
@@ -143,7 +150,11 @@ object Reminders {
                 if (reminder.days and (1 shl bit) == 0) continue
             }
             val today = Schedule.adhanInstants(context, prefs, day)
-            val instant = if (duha) {
+            val instant = if (everyPrayer) {
+                // The earliest prayer still ahead: the alarm re-arms from the moment it fires, so
+                // the same reminder then lands on the next prayer, and so on through the day.
+                Prayer.entries.filter { it.hasAdhan }.mapNotNull { today[it] }.minOrNull() ?: continue
+            } else if (duha) {
                 // Duha starts a quarter of an hour after sunrise, the same default the row shows.
                 val sunrise = today[Prayer.SUNRISE] ?: continue
                 sunrise + 15 * 60_000L
@@ -192,6 +203,14 @@ object Reminders {
 
     /** "قبل الفجر بـ ٦٠ دقيقة" for a prayer-relative reminder, or the plain clock time. */
     fun patternSummary(context: Context, reminder: Reminder): String {
+        if (reminder.prayer.equals(ALL, true)) {
+            val minutes = context.getString(R.string.reminder_minutes, TimeFmt.digits(reminder.offset))
+            return context.getString(
+                if (reminder.kind == KIND_BEFORE) R.string.reminder_before_fmt else R.string.reminder_after_fmt,
+                context.getString(R.string.alert_target_all),
+                minutes
+            )
+        }
         if (reminder.prayer == DUHA || reminder.prayer == MIDNIGHT) {
             val minutes = context.getString(R.string.reminder_minutes, TimeFmt.digits(reminder.offset))
             val name = context.getString(if (reminder.prayer == DUHA) R.string.duha else R.string.midnight)
@@ -221,14 +240,14 @@ object Reminders {
         return TimeFmt.clock(reminder.hour * 60 + reminder.minute)
     }
 
-    /** "٣:٣٠ م، أيام العمل" style summary of when a reminder repeats. */
+    /** "٣:٣٠ م، يوميًا" style summary of when a reminder repeats. */
     fun repeatSummary(context: Context, reminder: Reminder): String {
         if (!reminder.isRepeating) return context.getString(R.string.repeat_once)
         val all = (0..6).all { reminder.days and (1 shl it) != 0 }
         if (all) return context.getString(R.string.repeat_daily)
-        val workdays = (0..4).all { reminder.days and (1 shl it) != 0 } && reminder.days and 0x60 == 0
-        if (workdays) return context.getString(R.string.repeat_workdays)
-        val names = (0..6).filter { reminder.days and (1 shl it) != 0 }.map { Dates.weekdayShort(it) }
+        // Saturday first, the order every week in the app is written in.
+        val names = listOf(5, 6, 0, 1, 2, 3, 4).filter { reminder.days and (1 shl it) != 0 }
+            .map { Dates.weekdayShort(it) }
         return names.joinToString(Dates.separator())
     }
 

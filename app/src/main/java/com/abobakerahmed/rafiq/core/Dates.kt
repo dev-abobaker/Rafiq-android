@@ -39,6 +39,9 @@ object Dates {
     @Volatile
     var gregCustom: String = "dd/MM/yyyy"
 
+    /** The Hijri side gets the same custom pattern the Gregorian side has. */
+    var hijriCustom: String = "dd/MM/yyyy"
+
     /** Hijri date style: 0 "5 رجب 1448 هـ", 1 "5/5/1448 هـ", 2 "5 رجب". */
     @Volatile
     var hijriStyle: Int = 0
@@ -69,6 +72,14 @@ object Dates {
             3 -> digits("$monthName $year") + ah
             4 -> dayName
             5 -> dayName + (if (isArabic()) "، " else ", ") + digits("$day $monthName $year") + ah
+            // The custom pattern is his own text: nothing is appended to it, and the weekday shows
+            // only when he writes dddd or ddd in it.
+            6 -> digits(
+                customHijriPattern(
+                    hijriCustom, day, month, year, monthName,
+                    dayName, if (isArabic()) daysTinyAr[weekday] else daysTinyEn[weekday]
+                )
+            )
             else -> digits("$day $monthName $year") + ah
         }
     }
@@ -111,16 +122,51 @@ object Dates {
     fun gregorianMonthName(month: Int): String =
         if (isArabic()) gregAr[month.coerceIn(0, 11)] else gregEn[month.coerceIn(0, 11)]
 
-    /** Fills a user pattern such as "dd MMMM yyyy" for one date. */
-    private fun customPattern(pattern: String, day: Int, month: Int, year: Int): String {
+    /**
+     * The pieces a user pattern can be made of, longest first so "dddd" is never read as "dd" and
+     * a weekday name is never read as a day number. The weekday is one piece among them: it appears
+     * only where he writes it, and nothing is added to the pattern behind his back.
+     */
+    private val patternTokens = Regex("yyyy|MMMM|dddd|ddd|MM|dd|M|d")
+
+    private fun fillPattern(pattern: String, values: Map<String, String>): String =
+        patternTokens.replace(pattern) { match -> values[match.value] ?: match.value }
+
+    /** The same pattern language as the Gregorian side, filled from the Hijri day, month and year. */
+    private fun customHijriPattern(
+        pattern: String, day: Int, monthIndex: Int, year: Int, monthName: String,
+        dayName: String, dayShort: String
+    ): String = fillPattern(
+        pattern,
+        mapOf(
+            "yyyy" to year.toString(),
+            "MMMM" to monthName,
+            "dddd" to dayName,
+            "ddd" to dayShort,
+            "MM" to String.format(Locale.US, "%02d", monthIndex + 1),
+            "dd" to String.format(Locale.US, "%02d", day),
+            "M" to (monthIndex + 1).toString(),
+            "d" to day.toString()
+        )
+    )
+
+    private fun customPattern(
+        pattern: String, day: Int, month: Int, year: Int, dayName: String, dayShort: String
+    ): String {
         val monthName = if (isArabic()) gregAr[month.coerceIn(0, 11)] else gregEn[month.coerceIn(0, 11)]
-        return pattern
-            .replace("yyyy", year.toString())
-            .replace("MMMM", monthName)
-            .replace("MM", String.format(Locale.US, "%02d", month + 1))
-            .replace("dd", String.format(Locale.US, "%02d", day))
-            .replace("M", (month + 1).toString())
-            .replace("d", day.toString())
+        return fillPattern(
+            pattern,
+            mapOf(
+                "yyyy" to year.toString(),
+                "MMMM" to monthName,
+                "dddd" to dayName,
+                "ddd" to dayShort,
+                "MM" to String.format(Locale.US, "%02d", month + 1),
+                "dd" to String.format(Locale.US, "%02d", day),
+                "M" to (month + 1).toString(),
+                "d" to day.toString()
+            )
+        )
     }
 
     /**
@@ -144,8 +190,68 @@ object Dates {
             3 -> digits("$monthName $y") + ad
             4 -> dayName
             5 -> dayName + (if (isArabic()) "، " else ", ") + digits("$d $monthName $y") + ad
-            else -> dayName + (if (isArabic()) "، " else ", ") + digits(customPattern(gregCustom, d, m, y))
+            // His own pattern, exactly as he wrote it: the weekday only if the pattern names it.
+            else -> digits(
+                customPattern(
+                    gregCustom, d, m, y, dayName, if (isArabic()) daysTinyAr[weekday] else daysTinyEn[weekday]
+                )
+            )
         }
+    }
+
+    /**
+     * What a custom Gregorian pattern produces today, through the very filler the date itself uses,
+     * so the builder's preview can never show something the app will not print.
+     */
+    fun previewGregorian(pattern: String): String {
+        val now = Calendar.getInstance()
+        val weekday = (now.get(Calendar.DAY_OF_WEEK) - 1).coerceIn(0, 6)
+        val text = customPattern(
+            pattern, now.get(Calendar.DAY_OF_MONTH), now.get(Calendar.MONTH), now.get(Calendar.YEAR),
+            if (isArabic()) daysAr[weekday] else daysEn[weekday],
+            if (isArabic()) daysTinyAr[weekday] else daysTinyEn[weekday]
+        )
+        return if (isArabic()) TimeFmt.digits(text) else text
+    }
+
+    /** The same preview for the Hijri side, with the sighting offset he chose. */
+    fun previewHijri(pattern: String, offsetDays: Int): String {
+        val shifted = Calendar.getInstance().apply {
+            timeInMillis = System.currentTimeMillis() + offsetDays * 86_400_000L
+        }
+        val parts = partsFor(shifted)
+        val weekday = (shifted.get(Calendar.DAY_OF_WEEK) - 1).coerceIn(0, 6)
+        val text = customHijriPattern(
+            pattern, parts.third, parts.second, parts.first,
+            if (isArabic()) hijriAr[parts.second] else hijriEn[parts.second],
+            if (isArabic()) daysAr[weekday] else daysEn[weekday],
+            if (isArabic()) daysTinyAr[weekday] else daysTinyEn[weekday]
+        )
+        return if (isArabic()) TimeFmt.digits(text) else text
+    }
+
+    /** Today printed through one of the listed Gregorian styles, for the chooser's own labels. */
+    fun sampleGregorian(style: Int, custom: String): String {
+        val savedStyle = gregPattern
+        val savedCustom = gregCustom
+        gregPattern = style
+        gregCustom = custom
+        val text = gregorian(Calendar.getInstance())
+        gregPattern = savedStyle
+        gregCustom = savedCustom
+        return text
+    }
+
+    /** The same for the Hijri styles, with the sighting offset he chose. */
+    fun sampleHijri(style: Int, custom: String, offsetDays: Int): String {
+        val savedStyle = hijriStyle
+        val savedCustom = hijriCustom
+        hijriStyle = style
+        hijriCustom = custom
+        val text = hijri(Calendar.getInstance(), offsetDays)
+        hijriStyle = savedStyle
+        hijriCustom = savedCustom
+        return text
     }
 
     /** Monday-based index (0) to Sunday (6). */
@@ -157,6 +263,14 @@ object Dates {
     fun weekdayTiny(index: Int): String {
         val i = ((index + 1) % 7).coerceIn(0, 6)
         return if (isArabic()) daysTinyAr[i] else daysTinyEn[i]
+    }
+
+    /** The Gregorian month and year, as a heading: «ديسمبر 2026». */
+    fun gregorianMonthYear(cal: java.util.Calendar): String {
+        val m = cal.get(java.util.Calendar.MONTH).coerceIn(0, 11)
+        val name = if (isArabic()) gregAr[m] else gregEn[m]
+        val y = cal.get(java.util.Calendar.YEAR).toString()
+        return if (isArabic()) TimeFmt.digits("$name $y") else "$name $y"
     }
 
     /** The Gregorian date as day, month and year, whatever the user's own date style is. */

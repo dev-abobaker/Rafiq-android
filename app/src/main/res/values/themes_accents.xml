@@ -2,120 +2,262 @@
 <resources>
     <style name="ThemeOverlay.Rafiq.Accent.Gold" parent="">
         <item name="colorPrimary">@color/gold</item>
-        <item name="colorPrimaryContainer">#202020</item>
-        <item name="colorOnPrimaryContainer">#EDEDED</item>
+        <item name="colorOnPrimary">@color/gold_on</item>
+        <item name="colorPrimaryContainer">#EFEAE1</item>
+        <item name="colorOnPrimaryContainer">#17140F</item>
         <item name="colorSecondary">@color/gold</item>
-        <item name="colorSecondaryContainer">#202020</item>
-        <item name="colorOnSecondaryContainer">#EDEDED</item>
+        <item name="colorOnSecondary">@color/gold_on</item>
+        <item name="colorSecondaryContainer">#EFEAE1</item>
+        <item name="colorOnSecondaryContainer">#17140F</item>
     </style>
     <style name="ThemeOverlay.Rafiq.Accent.Gold.Dark" parent="">
-        <item name="colorPrimary">@color/gold_light</item>
-        <item name="colorOnPrimary">@color/gold_container_dark</item>
+        <item name="colorPrimary">@color/gold_dark</item>
+        <item name="colorOnPrimary">@color/gold_on_dark</item>
         <item name="colorPrimaryContainer">#202020</item>
         <item name="colorOnPrimaryContainer">#EDEDED</item>
-        <item name="colorSecondary">@color/gold_light</item>
+        <item name="colorSecondary">@color/gold_dark</item>
+        <item name="colorOnSecondary">@color/gold_on_dark</item>
         <item name="colorSecondaryContainer">#202020</item>
         <item name="colorOnSecondaryContainer">#EDEDED</item>
     </style>
-    <style name="ThemeOverlay.Rafiq.Accent.Emerald" parent="">
-        <item name="colorPrimary">@color/emerald</item>
-        <item name="colorPrimaryContainer">#202020</item>
-        <item name="colorOnPrimaryContainer">#EDEDED</item>
-        <item name="colorSecondary">@color/emerald</item>
-        <item name="colorSecondaryContainer">#202020</item>
-        <item name="colorOnSecondaryContainer">#EDEDED</item>
+    <style name="ThemeOverlay.Rafiq.Accent.Cream" parent="">
+        <item name="colorPrimary">@color/cream</item>
+        <item name="colorOnPrimary">@color/cream_on</item>
+        <item name="colorPrimaryContainer">#EFE9DC</item>
+        <item name="colorOnPrimaryContainer">#17140F</item>
+        <item name="colorSecondary">@color/cream</item>
+        <item name="colorOnSecondary">@color/cream_on</item>
+        <item name="colorSecondaryContainer">#EFE9DC</item>
+        <item name="colorOnSecondaryContainer">#17140F</item>
     </style>
-    <style name="ThemeOverlay.Rafiq.Accent.Emerald.Dark" parent="">
-        <item name="colorPrimary">@color/emerald_light</item>
-        <item name="colorOnPrimary">@color/emerald_container_dark</item>
+    <style name="ThemeOverlay.Rafiq.Accent.Cream.Dark" parent="">
+        <item name="colorPrimary">@color/cream_dark</item>
+        <item name="colorOnPrimary">@color/cream_on_dark</item>
         <item name="colorPrimaryContainer">#202020</item>
         <item name="colorOnPrimaryContainer">#EDEDED</item>
-        <item name="colorSecondary">@color/emerald_light</item>
-        <item name="colorSecondaryContainer">#202020</item>
-        <item name="colorOnSecondaryContainer">#EDEDED</item>
-    </style>
-    <style name="ThemeOverlay.Rafiq.Accent.Yellow" parent="">
-        <item name="colorPrimary">@color/yellow</item>
-        <item name="colorPrimaryContainer">#202020</item>
-        <item name="colorOnPrimaryContainer">#EDEDED</item>
-        <item name="colorSecondary">@color/yellow</item>
-        <item name="colorSecondaryContainer">#202020</item>
-        <item name="colorOnSecondaryContainer">#EDEDED</item>
-    </style>
-    <style name="ThemeOverlay.Rafiq.Accent.Yellow.Dark" parent="">
-        <item name="colorPrimary">@color/yellow_light</item>
-        <item name="colorOnPrimary">@color/yellow_container_dark</item>
-        <item name="colorPrimaryContainer">#202020</item>
-        <item name="colorOnPrimaryContainer">#EDEDED</item>
-        <item name="colorSecondary">@color/yellow_light</item>
-        <item name="colorSecondaryContainer">#202020</item>
-        <item name="colorOnSecondaryContainer">#EDEDED</item>
-    </style>
-    <style name="ThemeOverlay.Rafiq.Accent.Red" parent="">
-        <item name="colorPrimary">@color/red</item>
-        <item name="colorPrimaryContainer">#202020</item>
-        <item name="colorOnPrimaryContainer">#EDEDED</item>
-        <item name="colorSecondary">@color/red</item>
-        <item name="colorSecondaryContainer">#202020</item>
-        <item name="colorOnSecondaryContainer">#EDEDED</item>
-    </style>
-    <style name="ThemeOverlay.Rafiq.Accent.Red.Dark" parent="">
-        <item name="colorPrimary">@color/red_light</item>
-        <item name="colorOnPrimary">@color/red_container_dark</item>
-        <item name="colorPrimaryContainer">#202020</item>
-        <item name="colorOnPrimaryContainer">#EDEDED</item>
-        <item name="colorSecondary">@color/red_light</item>
-        <item name="colorSecondaryContainer">#202020</item>
-        <item name="colorOnSecondaryContainer">#EDEDED</item>
-    </style>
-    <style name="ThemeOverlay.Rafiq.Accent.Blue" parent="">
-        <item name="colorPrimary">@color/blue</item>
-        <item name="colorPrimaryContainer">#202020</item>
-        <item name="colorOnPrimaryContainer">#EDEDED</item>
-        <item name="colorSecondary">@color/blue</item>
-        <item name="colorSecondaryContainer">#202020</item>
-        <item name="colorOnSecondaryContainer">#EDEDED</item>
-    </style>
-    <style name="ThemeOverlay.Rafiq.Accent.Blue.Dark" parent="">
-        <item name="colorPrimary">@color/blue_light</item>
-        <item name="colorOnPrimary">@color/blue_container_dark</item>
-        <item name="colorPrimaryContainer">#202020</item>
-        <item name="colorOnPrimaryContainer">#EDEDED</item>
-        <item name="colorSecondary">@color/blue_light</item>
-        <item name="colorSecondaryContainer">#202020</item>
-        <item name="colorOnSecondaryContainer">#EDEDED</item>
-    </style>
-    <style name="ThemeOverlay.Rafiq.Accent.Silver" parent="">
-        <item name="colorPrimary">@color/silver</item>
-        <item name="colorPrimaryContainer">#202020</item>
-        <item name="colorOnPrimaryContainer">#EDEDED</item>
-        <item name="colorSecondary">@color/silver</item>
-        <item name="colorSecondaryContainer">#202020</item>
-        <item name="colorOnSecondaryContainer">#EDEDED</item>
-    </style>
-    <style name="ThemeOverlay.Rafiq.Accent.Silver.Dark" parent="">
-        <item name="colorPrimary">@color/silver_light</item>
-        <item name="colorOnPrimary">@color/silver_container_dark</item>
-        <item name="colorPrimaryContainer">#202020</item>
-        <item name="colorOnPrimaryContainer">#EDEDED</item>
-        <item name="colorSecondary">@color/silver_light</item>
+        <item name="colorSecondary">@color/cream_dark</item>
+        <item name="colorOnSecondary">@color/cream_on_dark</item>
         <item name="colorSecondaryContainer">#202020</item>
         <item name="colorOnSecondaryContainer">#EDEDED</item>
     </style>
     <style name="ThemeOverlay.Rafiq.Accent.Teal" parent="">
         <item name="colorPrimary">@color/teal</item>
+        <item name="colorOnPrimary">@color/teal_on</item>
+        <item name="colorPrimaryContainer">#EFEAE1</item>
+        <item name="colorOnPrimaryContainer">#17140F</item>
+        <item name="colorSecondary">@color/teal</item>
+        <item name="colorOnSecondary">@color/teal_on</item>
+        <item name="colorSecondaryContainer">#EFEAE1</item>
+        <item name="colorOnSecondaryContainer">#17140F</item>
+    </style>
+    <style name="ThemeOverlay.Rafiq.Accent.Teal.Dark" parent="">
+        <item name="colorPrimary">@color/teal_dark</item>
+        <item name="colorOnPrimary">@color/teal_on_dark</item>
         <item name="colorPrimaryContainer">#202020</item>
         <item name="colorOnPrimaryContainer">#EDEDED</item>
-        <item name="colorSecondary">@color/teal</item>
+        <item name="colorSecondary">@color/teal_dark</item>
+        <item name="colorOnSecondary">@color/teal_on_dark</item>
         <item name="colorSecondaryContainer">#202020</item>
         <item name="colorOnSecondaryContainer">#EDEDED</item>
     </style>
-    <style name="ThemeOverlay.Rafiq.Accent.Teal.Dark" parent="">
-        <item name="colorPrimary">@color/teal_light</item>
-        <item name="colorOnPrimary">@color/teal_container_dark</item>
+    <style name="ThemeOverlay.Rafiq.Accent.Jade" parent="">
+        <item name="colorPrimary">@color/jade</item>
+        <item name="colorOnPrimary">@color/jade_on</item>
+        <item name="colorPrimaryContainer">#EFEAE1</item>
+        <item name="colorOnPrimaryContainer">#17140F</item>
+        <item name="colorSecondary">@color/jade</item>
+        <item name="colorOnSecondary">@color/jade_on</item>
+        <item name="colorSecondaryContainer">#EFEAE1</item>
+        <item name="colorOnSecondaryContainer">#17140F</item>
+    </style>
+    <style name="ThemeOverlay.Rafiq.Accent.Jade.Dark" parent="">
+        <item name="colorPrimary">@color/jade_dark</item>
+        <item name="colorOnPrimary">@color/jade_on_dark</item>
         <item name="colorPrimaryContainer">#202020</item>
         <item name="colorOnPrimaryContainer">#EDEDED</item>
-        <item name="colorSecondary">@color/teal_light</item>
+        <item name="colorSecondary">@color/jade_dark</item>
+        <item name="colorOnSecondary">@color/jade_on_dark</item>
+        <item name="colorSecondaryContainer">#202020</item>
+        <item name="colorOnSecondaryContainer">#EDEDED</item>
+    </style>
+    <style name="ThemeOverlay.Rafiq.Accent.ScienceBlue" parent="">
+        <item name="colorPrimary">@color/science_blue</item>
+        <item name="colorOnPrimary">@color/science_blue_on</item>
+        <item name="colorPrimaryContainer">#EFEAE1</item>
+        <item name="colorOnPrimaryContainer">#17140F</item>
+        <item name="colorSecondary">@color/science_blue</item>
+        <item name="colorOnSecondary">@color/science_blue_on</item>
+        <item name="colorSecondaryContainer">#EFEAE1</item>
+        <item name="colorOnSecondaryContainer">#17140F</item>
+    </style>
+    <style name="ThemeOverlay.Rafiq.Accent.ScienceBlue.Dark" parent="">
+        <item name="colorPrimary">@color/science_blue_dark</item>
+        <item name="colorOnPrimary">@color/science_blue_on_dark</item>
+        <item name="colorPrimaryContainer">#202020</item>
+        <item name="colorOnPrimaryContainer">#EDEDED</item>
+        <item name="colorSecondary">@color/science_blue_dark</item>
+        <item name="colorOnSecondary">@color/science_blue_on_dark</item>
+        <item name="colorSecondaryContainer">#202020</item>
+        <item name="colorOnSecondaryContainer">#EDEDED</item>
+    </style>
+    <style name="ThemeOverlay.Rafiq.Accent.Firebrick" parent="">
+        <item name="colorPrimary">@color/firebrick</item>
+        <item name="colorOnPrimary">@color/firebrick_on</item>
+        <item name="colorPrimaryContainer">#EFEAE1</item>
+        <item name="colorOnPrimaryContainer">#17140F</item>
+        <item name="colorSecondary">@color/firebrick</item>
+        <item name="colorOnSecondary">@color/firebrick_on</item>
+        <item name="colorSecondaryContainer">#EFEAE1</item>
+        <item name="colorOnSecondaryContainer">#17140F</item>
+    </style>
+    <style name="ThemeOverlay.Rafiq.Accent.Firebrick.Dark" parent="">
+        <item name="colorPrimary">@color/firebrick_dark</item>
+        <item name="colorOnPrimary">@color/firebrick_on_dark</item>
+        <item name="colorPrimaryContainer">#202020</item>
+        <item name="colorOnPrimaryContainer">#EDEDED</item>
+        <item name="colorSecondary">@color/firebrick_dark</item>
+        <item name="colorOnSecondary">@color/firebrick_on_dark</item>
+        <item name="colorSecondaryContainer">#202020</item>
+        <item name="colorOnSecondaryContainer">#EDEDED</item>
+    </style>
+    <style name="ThemeOverlay.Rafiq.Accent.DeepSkyBlue" parent="">
+        <item name="colorPrimary">@color/deep_sky_blue</item>
+        <item name="colorOnPrimary">@color/deep_sky_blue_on</item>
+        <item name="colorPrimaryContainer">#EFEAE1</item>
+        <item name="colorOnPrimaryContainer">#17140F</item>
+        <item name="colorSecondary">@color/deep_sky_blue</item>
+        <item name="colorOnSecondary">@color/deep_sky_blue_on</item>
+        <item name="colorSecondaryContainer">#EFEAE1</item>
+        <item name="colorOnSecondaryContainer">#17140F</item>
+    </style>
+    <style name="ThemeOverlay.Rafiq.Accent.DeepSkyBlue.Dark" parent="">
+        <item name="colorPrimary">@color/deep_sky_blue_dark</item>
+        <item name="colorOnPrimary">@color/deep_sky_blue_on_dark</item>
+        <item name="colorPrimaryContainer">#202020</item>
+        <item name="colorOnPrimaryContainer">#EDEDED</item>
+        <item name="colorSecondary">@color/deep_sky_blue_dark</item>
+        <item name="colorOnSecondary">@color/deep_sky_blue_on_dark</item>
+        <item name="colorSecondaryContainer">#202020</item>
+        <item name="colorOnSecondaryContainer">#EDEDED</item>
+    </style>
+    <style name="ThemeOverlay.Rafiq.Accent.Neutral" parent="">
+        <item name="colorPrimary">@color/neutral</item>
+        <item name="colorOnPrimary">@color/neutral_on</item>
+        <item name="colorPrimaryContainer">#EFEAE1</item>
+        <item name="colorOnPrimaryContainer">#17140F</item>
+        <item name="colorSecondary">@color/neutral</item>
+        <item name="colorOnSecondary">@color/neutral_on</item>
+        <item name="colorSecondaryContainer">#EFEAE1</item>
+        <item name="colorOnSecondaryContainer">#17140F</item>
+    </style>
+    <style name="ThemeOverlay.Rafiq.Accent.Neutral.Dark" parent="">
+        <item name="colorPrimary">@color/neutral_dark</item>
+        <item name="colorOnPrimary">@color/neutral_on_dark</item>
+        <item name="colorPrimaryContainer">#202020</item>
+        <item name="colorOnPrimaryContainer">#EDEDED</item>
+        <item name="colorSecondary">@color/neutral_dark</item>
+        <item name="colorOnSecondary">@color/neutral_on_dark</item>
+        <item name="colorSecondaryContainer">#202020</item>
+        <item name="colorOnSecondaryContainer">#EDEDED</item>
+    </style>
+    <!-- Kept only so an accent saved before the palette changed still applies. -->
+    <style name="ThemeOverlay.Rafiq.Legacy.Emerald" parent="">
+        <item name="colorPrimary">#00675F</item>
+        <item name="colorOnPrimary">#FFFFFF</item>
+        <item name="colorPrimaryContainer">#EFEAE1</item>
+        <item name="colorOnPrimaryContainer">#12352C</item>
+        <item name="colorSecondary">#00675F</item>
+        <item name="colorOnSecondary">#FFFFFF</item>
+        <item name="colorSecondaryContainer">#EFEAE1</item>
+        <item name="colorOnSecondaryContainer">#12352C</item>
+    </style>
+    <style name="ThemeOverlay.Rafiq.Legacy.Emerald.Dark" parent="">
+        <item name="colorPrimary">#00675F</item>
+        <item name="colorOnPrimary">#12352C</item>
+        <item name="colorPrimaryContainer">#202020</item>
+        <item name="colorOnPrimaryContainer">#EDEDED</item>
+        <item name="colorSecondary">#00675F</item>
+        <item name="colorOnSecondary">#12352C</item>
+        <item name="colorSecondaryContainer">#202020</item>
+        <item name="colorOnSecondaryContainer">#EDEDED</item>
+    </style>
+    <style name="ThemeOverlay.Rafiq.Legacy.Yellow" parent="">
+        <item name="colorPrimary">#8A5200</item>
+        <item name="colorOnPrimary">#FFFFFF</item>
+        <item name="colorPrimaryContainer">#EFEAE1</item>
+        <item name="colorOnPrimaryContainer">#3A3005</item>
+        <item name="colorSecondary">#8A5200</item>
+        <item name="colorOnSecondary">#FFFFFF</item>
+        <item name="colorSecondaryContainer">#EFEAE1</item>
+        <item name="colorOnSecondaryContainer">#3A3005</item>
+    </style>
+    <style name="ThemeOverlay.Rafiq.Legacy.Yellow.Dark" parent="">
+        <item name="colorPrimary">#FFA500</item>
+        <item name="colorOnPrimary">#3A3005</item>
+        <item name="colorPrimaryContainer">#202020</item>
+        <item name="colorOnPrimaryContainer">#EDEDED</item>
+        <item name="colorSecondary">#FFA500</item>
+        <item name="colorOnSecondary">#3A3005</item>
+        <item name="colorSecondaryContainer">#202020</item>
+        <item name="colorOnSecondaryContainer">#EDEDED</item>
+    </style>
+    <style name="ThemeOverlay.Rafiq.Legacy.Red" parent="">
+        <item name="colorPrimary">#660033</item>
+        <item name="colorOnPrimary">#FFFFFF</item>
+        <item name="colorPrimaryContainer">#EFEAE1</item>
+        <item name="colorOnPrimaryContainer">#3E1512</item>
+        <item name="colorSecondary">#660033</item>
+        <item name="colorOnSecondary">#FFFFFF</item>
+        <item name="colorSecondaryContainer">#EFEAE1</item>
+        <item name="colorOnSecondaryContainer">#3E1512</item>
+    </style>
+    <style name="ThemeOverlay.Rafiq.Legacy.Red.Dark" parent="">
+        <item name="colorPrimary">#660033</item>
+        <item name="colorOnPrimary">#3E1512</item>
+        <item name="colorPrimaryContainer">#202020</item>
+        <item name="colorOnPrimaryContainer">#EDEDED</item>
+        <item name="colorSecondary">#660033</item>
+        <item name="colorOnSecondary">#3E1512</item>
+        <item name="colorSecondaryContainer">#202020</item>
+        <item name="colorOnSecondaryContainer">#EDEDED</item>
+    </style>
+    <style name="ThemeOverlay.Rafiq.Legacy.Blue" parent="">
+        <item name="colorPrimary">#26548C</item>
+        <item name="colorOnPrimary">#FFFFFF</item>
+        <item name="colorPrimaryContainer">#EFEAE1</item>
+        <item name="colorOnPrimaryContainer">#12263F</item>
+        <item name="colorSecondary">#26548C</item>
+        <item name="colorOnSecondary">#FFFFFF</item>
+        <item name="colorSecondaryContainer">#EFEAE1</item>
+        <item name="colorOnSecondaryContainer">#12263F</item>
+    </style>
+    <style name="ThemeOverlay.Rafiq.Legacy.Blue.Dark" parent="">
+        <item name="colorPrimary">#8FB8E8</item>
+        <item name="colorOnPrimary">#12263F</item>
+        <item name="colorPrimaryContainer">#202020</item>
+        <item name="colorOnPrimaryContainer">#EDEDED</item>
+        <item name="colorSecondary">#8FB8E8</item>
+        <item name="colorOnSecondary">#12263F</item>
+        <item name="colorSecondaryContainer">#202020</item>
+        <item name="colorOnSecondaryContainer">#EDEDED</item>
+    </style>
+    <style name="ThemeOverlay.Rafiq.Legacy.Silver" parent="">
+        <item name="colorPrimary">#4A5157</item>
+        <item name="colorOnPrimary">#FFFFFF</item>
+        <item name="colorPrimaryContainer">#EFEAE1</item>
+        <item name="colorOnPrimaryContainer">#22282C</item>
+        <item name="colorSecondary">#4A5157</item>
+        <item name="colorOnSecondary">#FFFFFF</item>
+        <item name="colorSecondaryContainer">#EFEAE1</item>
+        <item name="colorOnSecondaryContainer">#22282C</item>
+    </style>
+    <style name="ThemeOverlay.Rafiq.Legacy.Silver.Dark" parent="">
+        <item name="colorPrimary">#C3CBD1</item>
+        <item name="colorOnPrimary">#22282C</item>
+        <item name="colorPrimaryContainer">#202020</item>
+        <item name="colorOnPrimaryContainer">#EDEDED</item>
+        <item name="colorSecondary">#C3CBD1</item>
+        <item name="colorOnSecondary">#22282C</item>
         <item name="colorSecondaryContainer">#202020</item>
         <item name="colorOnSecondaryContainer">#EDEDED</item>
     </style>

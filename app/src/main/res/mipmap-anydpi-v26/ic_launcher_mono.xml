@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Monochrome with no background: the mark alone. The monochrome layer below is the system's
+  themed-icon mask, gold, the same shared drawable every style uses, so a launcher that tints it
+  paints the mark in his gold. The background layer is an empty vector, not a transparent colour:
+  some launchers composite a colour layer and draw it black.
+-->
+<adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">
+    <background android:drawable="@drawable/ic_launcher_background_none"/>
+    <foreground android:drawable="@drawable/ic_launcher_foreground_mono"/>
+    <monochrome android:drawable="@drawable/ic_launcher_monochrome"/>
+</adaptive-icon>

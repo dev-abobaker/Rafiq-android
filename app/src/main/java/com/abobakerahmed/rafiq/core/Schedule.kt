@@ -13,7 +13,7 @@ data class PrayerEvent(val prayer: Prayer, val kind: EventKind, val at: Long)
 object Schedule {
 
     fun calculator(prefs: Prefs) =
-        PrayerTimesCalculator(prefs.method, prefs.madhab, prefs.highLat)
+        PrayerTimesCalculator(prefs.method, prefs.madhab, prefs.highLat, prefs.elevation.toDouble())
 
     fun place(context: android.content.Context, prefs: Prefs): Place = Places.resolve(context, prefs)
 

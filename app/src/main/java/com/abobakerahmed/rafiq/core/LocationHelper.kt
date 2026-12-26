@@ -27,9 +27,14 @@ object LocationHelper {
     }
 
     /** One-shot fix; calls back on the calling thread with whatever the system can give. */
-    fun requestSingle(context: Context, onResult: (Location?) -> Unit) {
+    fun requestSingle(
+        context: Context,
+        maxAgeMillis: Long = 10 * 60_000L,
+        onResult: (Location?) -> Unit
+    ) {
         val known = lastKnown(context)
-        if (known != null && System.currentTimeMillis() - known.time < 10 * 60_000L) {
+        // A refresh asks for maxAgeMillis = 0, so a cached fix never satisfies it.
+        if (maxAgeMillis > 0 && known != null && System.currentTimeMillis() - known.time < maxAgeMillis) {
             onResult(known)
             return
         }
@@ -42,6 +47,8 @@ object LocationHelper {
             onResult(known)
             return
         }
+        // 1.0.0's own path, restored: the network provider, then the GPS one, one update, and
+        // whatever the phone answers — no ceiling, no provider guessing, no error of our own.
         val provider = when {
             lm.isProviderEnabled(LocationManager.NETWORK_PROVIDER) -> LocationManager.NETWORK_PROVIDER
             lm.isProviderEnabled(LocationManager.GPS_PROVIDER) -> LocationManager.GPS_PROVIDER

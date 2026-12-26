@@ -29,7 +29,12 @@ import java.util.Calendar
  * The Islamic agenda: the day's date and the way to add a reminder on one row, then every
  * reminder as its own card with its pattern, its next time, its days and its switch.
  */
-class AgendaFragment : Fragment() {
+class AgendaFragment : Fragment(), com.abobakerahmed.rafiq.ui.PageRebuild {
+    /** Builds this page again where it stands, from the resources as they are now. */
+    override fun rebuildPage() {
+        runCatching { onViewCreated(requireView(), null) }
+    }
+
 
     private lateinit var prefs: Prefs
     private lateinit var container: LinearLayout
@@ -106,9 +111,7 @@ class AgendaFragment : Fragment() {
         // The shared band, with this page's own controls.
         return com.abobakerahmed.rafiq.ui.Headers.build(
             ctx, R.string.agenda_title_full, R.drawable.ic_bell,
-            trailing = listOf(
-                com.abobakerahmed.rafiq.ui.Headers.control(ctx, R.drawable.ic_more) { showAgendaMenu(it) }
-            )
+            trailing = emptyList()
         )
     }
 
@@ -125,9 +128,7 @@ class AgendaFragment : Fragment() {
         // The date card and the add card are one pair, so they take the same compact height.
         val pairHeight = Ui.dp(ctx, 52f)
         val (dateCard, dateInner) = card(0f)
-        dateCard.layoutParams = LinearLayout.LayoutParams(0, pairHeight, 1.9f).apply {
-            marginEnd = Ui.dp(ctx, 8f)
-        }
+        dateCard.layoutParams = LinearLayout.LayoutParams(0, pairHeight, 1.9f)
         dateCard.setContentPadding(0, 0, 0, 0)
         // The pair is 52dp tall, so the date column drops the card's own padding to fit both lines.
         dateInner.setPadding(0, 0, 0, 0)
@@ -157,10 +158,12 @@ class AgendaFragment : Fragment() {
         dateInner.addView(dateColumn, LinearLayout.LayoutParams(
             LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.MATCH_PARENT
         ))
-        row.addView(dateCard)
-
         val (addCard, addInner) = card(0f)
-        addCard.layoutParams = LinearLayout.LayoutParams(0, pairHeight, 1f)
+        // The add card comes first in the row, which puts it on the right in Arabic, with the dates
+        // after it, as he asked.
+        addCard.layoutParams = LinearLayout.LayoutParams(0, pairHeight, 1f).apply {
+            marginEnd = Ui.dp(ctx, 8f)
+        }
         addCard.isClickable = true
         addCard.setOnClickListener { openEditor(-1L) }
         val addBox = LinearLayout(ctx).apply {
@@ -171,6 +174,7 @@ class AgendaFragment : Fragment() {
         addBox.addView(icon(R.drawable.ic_plus, 22, Ui.primary(ctx)))
         addInner.addView(addBox)
         row.addView(addCard)
+        row.addView(dateCard)
         return row
     }
 
@@ -193,7 +197,7 @@ class AgendaFragment : Fragment() {
     }
 
     private fun showAgendaMenu(anchor: View) {
-        val popup = PopupMenu(requireContext(), anchor)
+        val popup = com.abobakerahmed.rafiq.ui.Dialogs.menu(requireContext(), anchor)
         popup.menu.add(0, 1, 0, getString(R.string.settings_notifications))
         popup.menu.add(0, 2, 1, getString(R.string.settings_sounds))
         popup.setOnMenuItemClickListener { item ->
@@ -216,8 +220,11 @@ class AgendaFragment : Fragment() {
             val (card, inner) = card()
             inner.addView(TextView(requireContext()).apply {
                 setText(R.string.reminder_empty)
-                textSize = 12f
+                textSize = 13f
+                // The message sits centred in its card, in the faded ink, as every empty list does.
+                gravity = android.view.Gravity.CENTER
                 setTextColor(Ui.onSurfaceVariant(requireContext()))
+                setPadding(0, Ui.dp(requireContext(), 12f), 0, Ui.dp(requireContext(), 12f))
             })
             container.addView(card)
             return
@@ -274,7 +281,7 @@ class AgendaFragment : Fragment() {
         card.isClickable = true
         card.setOnClickListener { openEditor(reminder.id) }
         card.setOnLongClickListener {
-            MaterialAlertDialogBuilder(ctx)
+            com.abobakerahmed.rafiq.ui.Dialogs.builder(ctx)
                 .setTitle(R.string.reminder_delete_confirm)
                 .setPositiveButton(R.string.reminder_delete) { _, _ ->
                     Reminders.remove(prefs, reminder.id)

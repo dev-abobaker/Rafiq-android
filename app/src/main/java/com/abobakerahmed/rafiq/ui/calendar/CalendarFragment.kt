@@ -28,7 +28,12 @@ import java.util.Calendar
  * The calendar page: one card holding one grid, where the leading calendar's number is the large
  * one and the other sits small under it, then the month's occasions on their own cards.
  */
-class CalendarFragment : Fragment() {
+class CalendarFragment : Fragment(), com.abobakerahmed.rafiq.ui.PageRebuild {
+    /** Builds this page again where it stands, from the resources as they are now. */
+    override fun rebuildPage() {
+        runCatching { onViewCreated(requireView(), null) }
+    }
+
 
     private lateinit var prefs: Prefs
     private lateinit var column: LinearLayout
@@ -61,13 +66,36 @@ class CalendarFragment : Fragment() {
         render()
     }
 
+    /**
+     * Every time this page comes back it is rebuilt from the settings and his occasions as they are
+     * now, so an occasion added, saved or deleted on another screen shows without leaving the app.
+     */
+    override fun onResume() {
+        super.onResume()
+        if (::prefs.isInitialized && ::column.isInitialized) render()
+    }
+
     private fun render() {
         column.removeAllViews()
         header.removeAllViews()
         header.addView(headerCard())
         column.addView(calendarCard())
-        column.addView(occasionsHeaderCard())
-        if (!prefs.occasionsCollapsed) for (card in occasionCards()) column.addView(card)
+        column.addView(occasionsFilterCard())
+        for (view in occasionCards()) column.addView(view)
+    }
+
+    /**
+     * He leaves the calendar tab and comes back, and the page opens on today: the tab keeps this
+     * page alive behind the others, so the month and the day it was left on are dropped here
+     * rather than carried back in.
+     */
+    override fun onHiddenChanged(hidden: Boolean) {
+        super.onHiddenChanged(hidden)
+        if (!hidden && ::prefs.isInitialized && ::column.isInitialized) {
+            monthShift = 0
+            selectedDay = null
+            render()
+        }
     }
 
     // ---------- the pieces ----------
@@ -106,6 +134,11 @@ class CalendarFragment : Fragment() {
         return com.abobakerahmed.rafiq.ui.Headers.build(
             ctx, R.string.calendar_title, R.drawable.ic_calendar,
             trailing = listOf(
+                // Back to today, from whatever month and day the page was showing.
+                com.abobakerahmed.rafiq.ui.Headers.control(ctx, R.drawable.ic_refresh) { backToToday() }
+                    .apply { contentDescription = getString(R.string.calendar_back_to_today) },
+                // Adds an occasion on the day he has picked, or on today when none is picked.
+                com.abobakerahmed.rafiq.ui.Headers.control(ctx, R.drawable.ic_plus) { addOccasion() },
                 com.abobakerahmed.rafiq.ui.Headers.control(ctx, R.drawable.ic_more) { showCalendarMenu(it) }
             )
         )
@@ -181,7 +214,10 @@ class CalendarFragment : Fragment() {
             // One step down: the month pair is a heading, not the page's title, and the two lines
             // stay a step apart from each other so they still read as a pair.
             textSize = if (leading) 13f else 12f
-            typeface = ResourcesCompat.getFont(ctx, if (leading) R.font.readex_pro else R.font.readex_pro)
+            // The app's font, bold on the leading line: this is not one of the three surfaces that
+            // carry a font setting of their own.
+            typeface = if (leading) com.abobakerahmed.rafiq.ui.Fonts.bold(ctx)
+            else com.abobakerahmed.rafiq.ui.Fonts.appFace(ctx, prefs.appFont)
             setTextColor(if (leading) Ui.onSurface(ctx) else Ui.onSurfaceVariant(ctx))
             gravity = if (leading) Gravity.START else Gravity.END
             layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
@@ -253,6 +289,15 @@ class CalendarFragment : Fragment() {
         return box
     }
 
+    /** The «+» control opens the occasion screen on the day he picked. */
+    private fun addOccasion() {
+        startActivity(
+            com.abobakerahmed.rafiq.ui.calendar.OccasionEditorActivity.intent(
+                requireContext(), null, selectedDay ?: System.currentTimeMillis()
+            )
+        )
+    }
+
     /** One month arrow, drawn as the app's chevron turned the way it points. */
     private fun monthArrow(icon: Int, forward: Boolean, onClick: () -> Unit): View {
         val ctx = requireContext()
@@ -287,7 +332,7 @@ class CalendarFragment : Fragment() {
                 set(Calendar.MONTH, month)
                 set(Calendar.DAY_OF_MONTH, 1)
             }
-            val firstWeekday = (first.get(Calendar.DAY_OF_WEEK) + 6) % 7
+            val firstWeekday = first.get(Calendar.DAY_OF_WEEK) % 7
             for (day in 1..today.getActualMaximum(Calendar.DAY_OF_MONTH)) {
                 val cal = Calendar.getInstance().apply {
                     set(Calendar.YEAR, year)
@@ -311,7 +356,7 @@ class CalendarFragment : Fragment() {
             timeInMillis = today.timeInMillis
             add(Calendar.DAY_OF_MONTH, -(todayParts.third - 1))
         }
-        val firstWeekday = (cursor.get(Calendar.DAY_OF_WEEK) + 6) % 7
+        val firstWeekday = cursor.get(Calendar.DAY_OF_WEEK) % 7
         var guard = 0
         while (guard < 31) {
             val p = Dates.hijriParts(cursor.timeInMillis + shift)
@@ -343,11 +388,18 @@ class CalendarFragment : Fragment() {
     private fun grid(cells: List<Cell>, firstWeekday: Int): View {
         cellRefs.clear()
         val ctx = requireContext()
+        // Which of the days on show carry something: the app's own occasions and his own.
+        val officialDays = Occasions.month(Calendar.getInstance(), prefs.hijriOffset).map { it.millis }
+        val mine = com.abobakerahmed.rafiq.core.UserOccasion.all(ctx)
+        fun hasOccasions(date: Long): Boolean =
+            officialDays.any { sameDay(it, date) } ||
+                mine.any { com.abobakerahmed.rafiq.core.UserOccasion.fallsOn(it, date) }
         val box = LinearLayout(ctx).apply { orientation = LinearLayout.VERTICAL }
         val headerRow = LinearLayout(ctx).apply { orientation = LinearLayout.HORIZONTAL }
         for (i in 0..6) {
             headerRow.addView(TextView(ctx).apply {
-                text = Dates.weekdayShort((i + 6) % 7)
+                // Saturday first: column 0 is Saturday, and in the RTL row it sits rightmost.
+                text = Dates.weekdayShort((5 + i) % 7)
                 textSize = 10f
                 gravity = Gravity.CENTER
                 setTextColor(Ui.onSurfaceVariant(ctx))
@@ -391,7 +443,24 @@ class CalendarFragment : Fragment() {
                     textSize = 9f
                     gravity = Gravity.CENTER
                 }
-                cellBox.addView(number)
+                // The number, and beside it a faint dot when that day carries an occasion.
+                cellBox.addView(LinearLayout(ctx).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    gravity = Gravity.CENTER
+                    addView(number)
+                    if (cell != null && hasOccasions(cell.date)) {
+                        // On the accent-filled cell the faint accent dot would vanish, so there it
+                        // takes the ink that reads on the fill.
+                        val dot = if (isToday) (onColor(accent) and 0x00FFFFFF) or (0xCC shl 24)
+                        else (accent and 0x00FFFFFF) or (0xB0 shl 24)
+                        addView(View(ctx).apply {
+                            setBackground(Ui.rounded(dot, 2f, ctx))
+                            layoutParams = LinearLayout.LayoutParams(
+                                Ui.dp(ctx, 4f), Ui.dp(ctx, 4f)
+                            ).apply { marginStart = Ui.dp(ctx, 3f) }
+                        })
+                    }
+                })
                 cellBox.addView(sub)
                 if (cell != null) {
                     val ref = CellRef(cell.date, cellBox, number, sub, isToday, number.typeface)
@@ -407,13 +476,12 @@ class CalendarFragment : Fragment() {
     }
 
     /**
-     * A tapped day changes two frames and the panel under the grid. Nothing else is touched: the
-     * page is not rebuilt, so the grid cannot jump or jitter under the finger.
+     * A tapped day redraws the page, so everything that depends on the chosen day follows it at
+     * once: the accent frame on the cell, the panel under the grid and «مناسبات هذا اليوم».
      */
     private fun selectDay(date: Long) {
         selectedDay = date
-        for (ref in cellRefs) paintCell(ref)
-        paintDetails()
+        render()
     }
 
     private fun paintDetails() {
@@ -448,86 +516,320 @@ class CalendarFragment : Fragment() {
             }
             else -> {
                 ref.box.setBackground(null)
-                ref.number.setTextColor(Ui.onSurface(ctx))
+                // Friday is his day off, so its number carries the accent in the grid. Today keeps
+                // its filled circle, and a Friday that is today reads its ink on that fill.
+                val friday = Calendar.getInstance().apply { timeInMillis = ref.date }
+                    .get(Calendar.DAY_OF_WEEK) == Calendar.FRIDAY
+                ref.number.setTextColor(if (friday) accent else Ui.onSurface(ctx))
                 ref.sub.setTextColor(Ui.onSurfaceVariant(ctx))
                 ref.number.typeface = ref.plainTypeface
             }
         }
     }
 
-    private fun occasionsHeaderCard(): View {
+    /**
+     * «مناسبات هذا اليوم»: the fold's own header card, then one card per occasion on the selected
+     * day — its name, how it repeats and at what time, and its Gregorian and Hijri dates. The month
+     * card keeps its own separate fold.
+     */
+    /**
+     * The filter: one card, the name of what it is showing. «مناسبات هذا اليوم» used to be a fold
+     * and the month had a card of its own; both are one choice now, and hiding everything is the
+     * default, so the calendar is a calendar until he asks for more.
+     */
+    private fun occasionsFilterCard(): View {
         val ctx = requireContext()
         val (card, inner) = card()
         val row = LinearLayout(ctx).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
+            setPadding(Ui.dp(ctx, 12f), Ui.dp(ctx, 9f), Ui.dp(ctx, 12f), Ui.dp(ctx, 9f))
+            isClickable = true
+            setOnClickListener { pickOccasionFilter() }
         }
-        row.addView(icon(R.drawable.ic_star, 18))
+        row.addView(icon(R.drawable.ic_calendar, 18))
         row.addView(TextView(ctx).apply {
-            setText(R.string.calendar_occasions)
+            text = occasionFilterLabel()
             textSize = 14f
             typeface = com.abobakerahmed.rafiq.ui.Fonts.bold(ctx)
             setTextColor(Ui.onSurface(ctx))
             setPaddingRelative(Ui.dp(ctx, 10f), 0, 0, 0)
             layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
         })
-        row.addView(icon(R.drawable.ic_chevron, 18, Ui.onSurfaceVariant(ctx)).apply {
-            rotation = if (prefs.occasionsCollapsed) 90f else -90f
-            setPadding(Ui.dp(ctx, 2f), Ui.dp(ctx, 2f), Ui.dp(ctx, 2f), Ui.dp(ctx, 2f))
-            setOnClickListener {
-                prefs.occasionsCollapsed = !prefs.occasionsCollapsed
-                render()
-            }
-        })
+        row.addView(icon(R.drawable.ic_chevron, 18, Ui.onSurfaceVariant(ctx)))
         inner.addView(row)
         return card
     }
 
-    private fun occasionCards(): List<View> {
-        val ctx = requireContext()
-        val today = Calendar.getInstance()
-        val days = Occasions.month(today, prefs.hijriOffset)
-        if (days.isEmpty()) {
-            val (card, inner) = card()
-            inner.addView(TextView(ctx).apply {
-                setText(R.string.calendar_no_occasions)
-                textSize = 12f
-                setTextColor(Ui.onSurfaceVariant(ctx))
-            })
-            return listOf(card)
-        }
-        val hijriFirst = prefs.calendarMode == 1
-        val out = ArrayList<View>()
-        for (day in days) {
-            val (card, inner) = card()
-            val row = LinearLayout(ctx).apply {
-                orientation = LinearLayout.HORIZONTAL
-                gravity = Gravity.CENTER_VERTICAL
+    /**
+     * The name of the chosen filter, which is the card's own line. The month filter carries the
+     * month the date card is showing, so the card says which month it is about.
+     */
+    private fun occasionFilterLabel(): String = when (prefs.calendarOccasionFilter) {
+        1 -> getString(R.string.occasion_filter_today)
+        2 -> getString(R.string.occasion_filter_weekly)
+        3 -> getString(R.string.occasion_filter_monthly)
+        4 -> getString(R.string.occasion_filter_yearly)
+        // «الجميع» is the whole year on show, so the year is printed beside the filter's name.
+        5 -> getString(R.string.occasion_filter_all) + " · " +
+            TimeFmt.digits(shownMonth().get(Calendar.YEAR).toString())
+        6 -> getString(R.string.occasion_filter_month, shownMonthName())
+        else -> getString(R.string.occasion_filter_none)
+    }
+
+    /** The month the date card is showing, which is what the month filter is about. */
+    private fun shownMonth(): Calendar = Calendar.getInstance().apply {
+        set(Calendar.DAY_OF_MONTH, 1)
+        add(Calendar.MONTH, monthShift)
+    }
+
+    /** That month's name, in the calendar his date card leads with. */
+    private fun shownMonthName(): String {
+        val cal = shownMonth()
+        val hijriFirst = prefs.calendarMode == 1 || prefs.calendarMode == 2
+        if (!hijriFirst) return Dates.gregorianMonthName(cal.get(Calendar.MONTH))
+        val parts = Dates.hijriParts(cal.timeInMillis + prefs.hijriOffset * 86_400_000L)
+        return Dates.hijriMonthName(parts.second, Dates.isArabic())
+    }
+
+    /** The six filters, in the order he listed them, and their own names. */
+    private fun filterLabels(): Array<String> = arrayOf(
+        getString(R.string.occasion_filter_none),
+        getString(R.string.occasion_filter_today),
+        getString(R.string.occasion_filter_weekly),
+        getString(R.string.occasion_filter_monthly),
+        getString(R.string.occasion_filter_yearly),
+        getString(R.string.occasion_filter_all),
+        getString(R.string.occasion_filter_month, shownMonthName())
+    )
+
+    private fun pickOccasionFilter() {
+        val labels = filterLabels()
+        com.abobakerahmed.rafiq.ui.Dialogs.builder(requireContext())
+            .setTitle(R.string.occasion_filter_title)
+            .setSingleChoiceItems(labels, prefs.calendarOccasionFilter) { dialog, which ->
+                prefs.calendarOccasionFilter = which
+                dialog.dismiss()
+                render()
             }
-            row.addView(View(ctx).apply {
-                setBackground(Ui.rounded(tintColor(day.occasion.tint), 2f, ctx))
-                layoutParams = LinearLayout.LayoutParams(Ui.dp(ctx, 4f), Ui.dp(ctx, 34f)).apply {
-                    marginEnd = Ui.dp(ctx, 12f)
-                }
-            })
-            val texts = LinearLayout(ctx).apply { orientation = LinearLayout.VERTICAL }
-            texts.addView(TextView(ctx).apply {
-                setText(day.occasion.titleRes)
-                textSize = 14f
-                typeface = com.abobakerahmed.rafiq.ui.Fonts.bold(ctx)
-                setTextColor(Ui.onSurface(ctx))
-            })
-            texts.addView(TextView(ctx).apply {
-                text = Occasions.dayLabel(ctx, day, hijriFirst, prefs.hijriOffset)
-                textSize = 11f
-                setTextColor(Ui.onSurfaceVariant(ctx))
-                setPadding(0, Ui.dp(ctx, 2f), 0, 0)
-            })
-            row.addView(texts, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
-            inner.addView(row)
-            out.add(card)
+            .setNegativeButton(R.string.cancel, null)
+            .show()
+    }
+
+    /**
+     * The occasions of the day on show, one compact card each, straight under the filter card.
+     * «مناسبات هذا اليوم» was a fold of its own above them and he asked for it gone: the filter
+     * card is the header of this list now. With the filter on «إخفاء جميع المناسبات» nothing is
+     * drawn at all, so a hidden calendar is a calendar.
+     */
+    private fun occasionCards(): List<View> {
+        if (prefs.calendarOccasionFilter == 0) return emptyList()
+        val items = itemsForFilter()
+        // The filter can be on and still have nothing to list: the message sits in a card of its
+        // own, centred and faded, the way every empty list in the app says it.
+        if (items.isEmpty()) {
+            val message = if (prefs.calendarOccasionFilter == 1) getString(R.string.calendar_day_none)
+            else getString(R.string.no_occasions)
+            return listOf(Ui.emptyCard(requireContext(), message))
         }
+        return items.map { occasionCard(it) }
+    }
+
+    /** The page back to today: this month, no day picked, and today's cell in its filled circle. */
+    private fun backToToday() {
+        monthShift = 0
+        selectedDay = null
+        render()
+    }
+
+    /** One occasion of the selected day, ready to be drawn on a card of its own. */
+    private class DayItem(
+        val title: String,
+        val repeat: String,
+        val time: String,
+        val dates: String,
+        val colour: Int,
+        val onClick: (() -> Unit)?
+    )
+
+    /**
+     * The list the chosen filter asks for, each filter meaning what its own name says.
+     *
+     * «مناسبات اليوم فقط» is the day picked in the date card. The weekly, monthly and yearly ones
+     * are every occasion of that kind he has, wherever it falls. «الجميع» is everything he has,
+     * with the app's own occasions for the month on show. «مناسبات شهر … فقط» is everything that
+     * falls anywhere inside the month the date card is showing, whatever its kind.
+     */
+    private fun itemsForFilter(): List<DayItem> {
+        val ctx = requireContext()
+        val filter = prefs.calendarOccasionFilter
+        val out = ArrayList<DayItem>()
+        if (filter == 0) return out
+        val day = selectedDay ?: System.currentTimeMillis()
+        val dayCal = Calendar.getInstance().apply { timeInMillis = day }
+        val shown = shownMonth()
+        val mine = com.abobakerahmed.rafiq.core.UserOccasion.all(ctx)
+
+        fun addOfficial(on: Calendar, onlyDay: Boolean) {
+            for (official in Occasions.month(on, prefs.hijriOffset)) {
+                if (onlyDay && !sameDay(official.millis, day)) continue
+                out.add(
+                    DayItem(
+                        title = ctx.getString(official.occasion.titleRes),
+                        // The app's own occasions come back every year on the same day.
+                        repeat = getString(R.string.occasion_yearly),
+                        time = getString(R.string.occasion_all_day),
+                        dates = dayDates(official.millis),
+                        colour = tintColor(official.occasion.tint),
+                        onClick = null
+                    )
+                )
+            }
+        }
+
+        fun addMine(list: List<com.abobakerahmed.rafiq.core.UserOccasion>) {
+            for (occasion in list) {
+                val occasionColour = com.abobakerahmed.rafiq.core.ScreenStyle.occasionColour(ctx, occasion.colour)
+                val from = Calendar.getInstance().apply { timeInMillis = occasion.from }
+                val to = Calendar.getInstance().apply { timeInMillis = occasion.to }
+                out.add(
+                    DayItem(
+                        title = occasion.title,
+                        repeat = when (occasion.repeat) {
+                            com.abobakerahmed.rafiq.core.UserOccasion.WEEKLY -> getString(R.string.occasion_weekly)
+                            com.abobakerahmed.rafiq.core.UserOccasion.MONTHLY -> getString(R.string.occasion_monthly)
+                            com.abobakerahmed.rafiq.core.UserOccasion.DAILY -> getString(R.string.occasion_daily)
+                            com.abobakerahmed.rafiq.core.UserOccasion.YEARLY -> getString(R.string.occasion_yearly)
+                            else -> getString(R.string.occasion_once)
+                        },
+                        time = if (occasion.allDay) getString(R.string.occasion_all_day)
+                        else TimeFmt.clock(from) + " - " + TimeFmt.clock(to),
+                        // Each card carries the occasion's own day, not the day the page is on.
+                        dates = dayDates(occasion.from),
+                        colour = occasionColour,
+                        onClick = {
+                            startActivity(
+                                com.abobakerahmed.rafiq.ui.calendar.OccasionEditorActivity.intent(
+                                    ctx, occasion.id, occasion.from
+                                )
+                            )
+                        }
+                    )
+                )
+            }
+        }
+
+        when (filter) {
+            // The day picked in the date card, or today when none is picked.
+            1 -> {
+                addOfficial(dayCal, onlyDay = true)
+                addMine(mine.filter { com.abobakerahmed.rafiq.core.UserOccasion.fallsOn(it, day) })
+            }
+            2 -> addMine(mine.filter { it.repeat == com.abobakerahmed.rafiq.core.UserOccasion.WEEKLY })
+            3 -> addMine(mine.filter { it.repeat == com.abobakerahmed.rafiq.core.UserOccasion.MONTHLY })
+            4 -> {
+                addOfficial(shown, onlyDay = false)
+                addMine(mine.filter { it.repeat == com.abobakerahmed.rafiq.core.UserOccasion.YEARLY })
+            }
+            // Every occasion of the year the date card is on: the app's own ones month by month
+            // across the whole year, and all of his own.
+            5 -> {
+                val year = shown.get(Calendar.YEAR)
+                val seen = HashSet<String>()
+                for (month in 0..11) {
+                    val cursor = Calendar.getInstance().apply {
+                        clear()
+                        set(year, month, 1, 12, 0, 0)
+                    }
+                    for (official in Occasions.month(cursor, prefs.hijriOffset)) {
+                        if (seen.add(official.occasion.key + ":" + official.millis)) {
+                            out.add(
+                                DayItem(
+                                    title = ctx.getString(official.occasion.titleRes),
+                                    repeat = getString(R.string.occasion_yearly),
+                                    time = getString(R.string.occasion_all_day),
+                                    dates = dayDates(official.millis),
+                                    colour = tintColor(official.occasion.tint),
+                                    onClick = null
+                                )
+                            )
+                        }
+                    }
+                }
+                addMine(mine)
+            }
+            // The month on show: everything that falls inside it, whatever its kind.
+            6 -> {
+                addOfficial(shown, onlyDay = false)
+                addMine(mine.filter { com.abobakerahmed.rafiq.core.UserOccasion.fallsInMonth(it, shown) })
+            }
+        }
+        // One card per occasion as he sees it: the same name, repeat, time and date is one card,
+        // whatever the store holds behind it.
+        val seen = HashSet<String>()
+        out.retainAll { seen.add(it.title + "|" + it.repeat + "|" + it.time + "|" + it.dates) }
         return out
+    }
+
+    /**
+     * One occasion's card, compact, in the shape he wrote: the name with «: أسبوعياً » 10:00 ص -
+     * 02:00 م» small and faint beside it, then «الجمعة - 18 ديسمبر 2026 م | 9 رجب 1448 هـ» under it,
+     * and the importance colour as the card's side border.
+     */
+    private fun occasionCard(item: DayItem): View {
+        val ctx = requireContext()
+        val (card, inner) = card()
+        val row = LinearLayout(ctx).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        row.addView(View(ctx).apply {
+            setBackground(Ui.rounded(item.colour, 2f, ctx))
+            layoutParams = LinearLayout.LayoutParams(Ui.dp(ctx, 4f), LinearLayout.LayoutParams.MATCH_PARENT).apply {
+                marginEnd = Ui.dp(ctx, 10f)
+            }
+        })
+        // The name on its own line, then the repeat and the duration, then the day and the dates.
+        val texts = LinearLayout(ctx).apply { orientation = LinearLayout.VERTICAL }
+        texts.addView(TextView(ctx).apply {
+            text = item.title
+            textSize = 14f
+            typeface = com.abobakerahmed.rafiq.ui.Fonts.bold(ctx)
+            setTextColor(Ui.onSurface(ctx))
+            maxLines = 1
+        })
+        texts.addView(TextView(ctx).apply {
+            text = item.repeat + " » " + item.time
+            textSize = 10.5f
+            setTextColor(Ui.onSurfaceVariant(ctx))
+            maxLines = 1
+            setPadding(0, Ui.dp(ctx, 1f), 0, 0)
+        })
+        texts.addView(TextView(ctx).apply {
+            text = item.dates
+            textSize = 10.5f
+            setTextColor(Ui.onSurfaceVariant(ctx))
+            setPadding(0, Ui.dp(ctx, 1f), 0, 0)
+        })
+        row.addView(texts, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+        inner.addView(row)
+        item.onClick?.let { click ->
+            card.isClickable = true
+            card.setOnClickListener { click() }
+        }
+        return card
+    }
+
+    /** The day's Gregorian date and its Hijri date, one beside the other as he writes them. */
+    private fun dayDates(millis: Long): String {
+        val cal = Calendar.getInstance().apply { timeInMillis = millis }
+        val greg = Dates.gregorianDayMonthYear(cal) + if (Dates.isArabic()) " م" else ""
+        val parts = Dates.hijriParts(millis + prefs.hijriOffset * 86_400_000L)
+        val hijri = TimeFmt.digits(
+            parts.third.toString() + " " + Dates.hijriMonthName(parts.second, Dates.isArabic()) + " " + parts.first
+        ) + if (Dates.isArabic()) " هـ" else " AH"
+        // A right-to-left mark keeps the Gregorian date on the left of the Hijri one.
+        return "\u200F" + Dates.weekday(cal) + " - " + greg + " | " + hijri
     }
 
     /** The occasion's border colour, lightened when the surface behind it is dark. */
@@ -535,12 +837,12 @@ class CalendarFragment : Fragment() {
         val ctx = requireContext()
         val dark = isDarkSurface()
         val id = when (tint) {
-            Occasions.TINT_GOLD -> if (dark) R.color.gold_light else R.color.gold
-            Occasions.TINT_EMERALD -> if (dark) R.color.emerald_light else R.color.emerald
-            Occasions.TINT_BLUE -> if (dark) R.color.blue_light else R.color.blue
-            Occasions.TINT_RED -> if (dark) R.color.red_light else R.color.red
-            Occasions.TINT_SILVER -> if (dark) R.color.silver_light else R.color.silver
-            else -> if (dark) R.color.yellow_light else R.color.yellow
+            Occasions.TINT_GOLD -> if (dark) R.color.gold_dark else R.color.gold
+            Occasions.TINT_EMERALD -> if (dark) R.color.jade_dark else R.color.jade
+            Occasions.TINT_BLUE -> if (dark) R.color.science_blue_dark else R.color.science_blue
+            Occasions.TINT_RED -> if (dark) R.color.firebrick_dark else R.color.firebrick
+            Occasions.TINT_SILVER -> if (dark) R.color.teal_dark else R.color.teal
+            else -> if (dark) R.color.neutral_dark else R.color.neutral
         }
         return androidx.core.content.ContextCompat.getColor(ctx, id)
     }
@@ -554,64 +856,148 @@ class CalendarFragment : Fragment() {
     // ---------- the three-dot menu: the calendar's settings and preferences ----------
 
     private fun showCalendarMenu(anchor: View) {
-        val popup = PopupMenu(requireContext(), anchor)
+        val popup = com.abobakerahmed.rafiq.ui.Dialogs.menu(requireContext(), anchor)
         popup.menu.add(0, 1, 0, getString(R.string.calendar_display))
         popup.menu.add(0, 2, 1, getString(R.string.settings_hijri_offset))
-        popup.menu.add(0, 3, 2, getString(R.string.settings_greg_pattern))
+        popup.menu.add(0, 3, 2, getString(R.string.go_to_date))
         popup.setOnMenuItemClickListener { item ->
             when (item.itemId) {
                 1 -> pickCalendarMode()
-                2 -> pickHijriOffset()
-                else -> pickGregFormat()
+                3 -> pickDateToGo()
+                else -> pickHijriOffset()
             }
             true
         }
         popup.show()
     }
 
+    // The three date pickers are the settings page's own, not a second copy of them: the calendar
+    // menu used to offer two Gregorian formats where the settings page offers seven, so the same
+    // setting had two different lists and the calendar's could not reach the rest.
     private fun pickCalendarMode() {
-        val ctx = requireContext()
-        val options = arrayOf(
-            getString(R.string.calendar_mode_greg_first),
-            getString(R.string.calendar_mode_hijri_first),
-            getString(R.string.calendar_mode_hijri_only),
-            getString(R.string.calendar_mode_greg_only)
-        )
-        MaterialAlertDialogBuilder(ctx)
-            .setTitle(R.string.calendar_display)
-            .setSingleChoiceItems(options, prefs.calendarMode.coerceIn(0, 3)) { dialog, which ->
-                prefs.calendarMode = which
-                dialog.dismiss()
-                render()
-            }
-            .setNegativeButton(R.string.cancel, null)
-            .show()
+        com.abobakerahmed.rafiq.ui.settings.DateSettings.calendarMode(requireContext(), prefs) { render() }
     }
 
     private fun pickHijriOffset() {
-        val options = listOf("-2", "-1", getString(R.string.calendar_none), "+1", "+2")
-        MaterialAlertDialogBuilder(requireContext())
-            .setTitle(R.string.settings_hijri_offset)
-            .setSingleChoiceItems(options.toTypedArray(), prefs.hijriOffset + 2) { dialog, which ->
-                prefs.hijriOffset = which - 2
-                dialog.dismiss()
-                render()
-            }
-            .setNegativeButton(R.string.cancel, null)
-            .show()
+        com.abobakerahmed.rafiq.ui.settings.DateSettings.hijriOffset(requireContext(), prefs) { render() }
     }
 
-    private fun pickGregFormat() {
-        val options = arrayOf(getString(R.string.greg_written), getString(R.string.greg_numeric))
-        MaterialAlertDialogBuilder(requireContext())
-            .setTitle(R.string.settings_greg_pattern)
-            .setSingleChoiceItems(options, prefs.gregFormat.coerceIn(0, 1)) { dialog, which ->
-                prefs.gregFormat = which
-                Dates.gregPattern = which
-                dialog.dismiss()
-                render()
-            }
+    /**
+     * «الذهاب لتاريخ»: one field he types the date into, in either calendar. A year past 1600 is a
+     * Gregorian date and anything smaller is a Hijri one, so «15/3/2027» and «7/7/1447» both work,
+     * with either «day/month/year» or «year/month/day», separated by / - . or a space.
+     */
+    private fun pickDateToGo() {
+        val ctx = requireContext()
+        val field = android.widget.EditText(ctx).apply {
+            hint = getString(R.string.go_date_hint)
+            inputType = android.text.InputType.TYPE_CLASS_TEXT
+            setTextColor(Ui.onSurface(ctx))
+            setHintTextColor(Ui.onSurfaceVariant(ctx))
+            setText(com.abobakerahmed.rafiq.core.TimeFmt.digits(gregorianStamp(selectedDay)))
+            setSelection(text.length)
+        }
+        val column = LinearLayout(ctx).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(Ui.dp(ctx, 16f), Ui.dp(ctx, 8f), Ui.dp(ctx, 16f), 0)
+            addView(field)
+        }
+        val dialog = com.abobakerahmed.rafiq.ui.Dialogs.builder(ctx)
+            .setTitle(R.string.go_to_date_title)
+            .setView(column)
+            .setPositiveButton(R.string.go_date_go, null)
             .setNegativeButton(R.string.cancel, null)
-            .show()
+            .create()
+        dialog.show()
+        // The window paints its own band and spaces its buttons when it shows; the listener is put
+        // on the button afterwards, so the window's own show work is not replaced by it.
+        dialog.findViewById<android.widget.Button>(android.R.id.button1)?.setOnClickListener {
+            val millis = parseTypedDate(field.text.toString())
+            if (millis == null) {
+                android.widget.Toast.makeText(
+                    ctx, getString(R.string.go_date_not_found), android.widget.Toast.LENGTH_LONG
+                ).show()
+                return@setOnClickListener
+            }
+            dialog.dismiss()
+            goTo(millis)
+        }
+    }
+
+    /** The day the field opens on, as a date he can edit. */
+    private fun gregorianStamp(millis: Long?): String {
+        val cal = Calendar.getInstance().apply { timeInMillis = millis ?: System.currentTimeMillis() }
+        return cal.get(Calendar.DAY_OF_MONTH).toString() + "/" +
+            (cal.get(Calendar.MONTH) + 1).toString() + "/" + cal.get(Calendar.YEAR).toString()
+    }
+
+    /**
+     * The moment a typed date stands for, or null when it is not a date. Three numbers are read as
+     * day, month, year - or as year, month, day when the first one is a year. The year decides the
+     * calendar: past 1600 it is Gregorian, below it Hijri.
+     */
+    private fun parseTypedDate(text: String): Long? {
+        val numbers = text.map { c ->
+            if (c in '\u0660'..'\u0669') ('0' + (c - '\u0660')) else c
+        }.joinToString("").split(Regex("[^0-9]+")).filter { it.isNotBlank() }.mapNotNull { it.toIntOrNull() }
+        if (numbers.size != 3) return null
+        val first = numbers[0]
+        val year: Int
+        val month: Int
+        val day: Int
+        if (first >= 1600) {
+            year = first; month = numbers[1]; day = numbers[2]
+        } else {
+            year = numbers[2]; month = numbers[1]; day = numbers[0]
+        }
+        if (month !in 1..12 || day !in 1..31) return null
+        if (year >= 1600) {
+            val cal = Calendar.getInstance().apply {
+                clear()
+                set(year, month - 1, day, 12, 0, 0)
+            }
+            // A day the month does not have rolls into the next one: that is not the date he typed.
+            if (cal.get(Calendar.MONTH) != month - 1) return null
+            return cal.timeInMillis
+        }
+        return hijriToMillis(year, month - 1, day)
+    }
+
+    /**
+     * The moment a Hijri date stands for, from the app's own Umm al-Qura table: the table runs one
+     * way, so the day is found by walking the days around the year the arithmetic estimate lands on
+     * and asking the table what each one is. A year and a bit covers every year the table holds.
+     */
+    private fun hijriToMillis(year: Int, month: Int, day: Int): Long? {
+        val shift = prefs.hijriOffset * 86_400_000L
+        val estimate = Calendar.getInstance().apply {
+            clear()
+            set((year * 0.970224 + 621.57).toInt(), Calendar.JANUARY, 1, 12, 0, 0)
+        }.timeInMillis
+        val step = 86_400_000L
+        var probe = estimate - 220 * step
+        val end = estimate + 400 * step
+        while (probe <= end) {
+            val p = com.abobakerahmed.rafiq.core.Dates.hijriParts(probe + shift)
+            if (p.first == year && p.second == month && p.third == day) return probe
+            probe += step
+        }
+        return null
+    }
+
+    /** Moves the page to the month that holds [millis] and marks that day. */
+    private fun goTo(millis: Long) {
+        val now = Calendar.getInstance()
+        val target = Calendar.getInstance().apply { timeInMillis = millis }
+        monthShift = (target.get(Calendar.YEAR) - now.get(Calendar.YEAR)) * 12 +
+            (target.get(Calendar.MONTH) - now.get(Calendar.MONTH))
+        selectedDay = Calendar.getInstance().apply {
+            timeInMillis = millis
+            set(Calendar.HOUR_OF_DAY, 0)
+            set(Calendar.MINUTE, 0)
+            set(Calendar.SECOND, 0)
+            set(Calendar.MILLISECOND, 0)
+        }.timeInMillis
+        render()
     }
 }

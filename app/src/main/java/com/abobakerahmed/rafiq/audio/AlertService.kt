@@ -10,6 +10,7 @@ import android.media.MediaPlayer
 import android.os.Build
 import android.os.IBinder
 import android.os.PowerManager
+import com.abobakerahmed.rafiq.core.AlertSession
 import com.abobakerahmed.rafiq.core.Notifications
 import com.abobakerahmed.rafiq.core.Prefs
 import com.abobakerahmed.rafiq.core.SoundStore
@@ -28,10 +29,25 @@ class AlertService : Service() {
     companion object {
         const val ACTION_ALERT = "com.abobakerahmed.rafiq.ALERT"
         const val ACTION_STOP = "com.abobakerahmed.rafiq.ALERT_STOP"
+
+        /** True while this service is making a sound: the volume keys ask this before acting. */
+        @Volatile
+        var playing: Boolean = false
+            private set
+
+        fun setPlaying(value: Boolean) { playing = value }
+
+        /** The stream this alert is actually on, for «مستوى الصوت». */
+        @Volatile
+        var playingStream: Int = android.media.AudioManager.STREAM_ALARM
+            private set
+
+        fun setStream(value: Int) { playingStream = value }
+
+        const val ACTION_MUTE = "com.abobakerahmed.rafiq.ALERT_MUTE"
         const val EXTRA_SOUND = "alert_sound"
         const val EXTRA_NOTIF_ID = "alert_notif_id"
-        const val EXTRA_TITLE = "alert_title"
-        const val EXTRA_TEXT = "alert_text"
+        const val EXTRA_LINE = "alert_line"
         const val EXTRA_CHANNEL = "alert_channel"
         private const val WAKE_TIMEOUT_MS = 15 * 60 * 1000L
 
@@ -39,16 +55,14 @@ class AlertService : Service() {
             context: Context,
             soundId: String,
             notifId: Int,
-            title: String,
-            text: String,
+            line: String,
             channel: String
         ) {
             val intent = Intent(context, AlertService::class.java).apply {
                 action = ACTION_ALERT
                 putExtra(EXTRA_SOUND, soundId)
                 putExtra(EXTRA_NOTIF_ID, notifId)
-                putExtra(EXTRA_TITLE, title)
-                putExtra(EXTRA_TEXT, text)
+                putExtra(EXTRA_LINE, line)
                 putExtra(EXTRA_CHANNEL, channel)
             }
             androidx.core.content.ContextCompat.startForegroundService(context, intent)
@@ -56,23 +70,28 @@ class AlertService : Service() {
     }
 
     private var player: MediaPlayer? = null
+    private var notifId: Int = Notifications.ID_SALAWAT
     private var wakeLock: PowerManager.WakeLock? = null
     private var focus: Any? = null
 
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        if (intent?.action == ACTION_MUTE) {
+            runCatching { player?.setVolume(0f, 0f) }
+            return START_STICKY
+        }
         if (intent?.action == ACTION_STOP) {
             stopPlayback()
             return START_NOT_STICKY
         }
         val soundId = intent?.getStringExtra(EXTRA_SOUND) ?: return START_NOT_STICKY
         val notifId = intent.getIntExtra(EXTRA_NOTIF_ID, Notifications.ID_SALAWAT)
-        val title = intent.getStringExtra(EXTRA_TITLE).orEmpty()
-        val text = intent.getStringExtra(EXTRA_TEXT).orEmpty()
+        this.notifId = notifId
+        val line = intent.getStringExtra(EXTRA_LINE).orEmpty()
         val channel = intent.getStringExtra(EXTRA_CHANNEL) ?: Notifications.CH_SALAWAT
 
-        val notification = Notifications.alertNotification(this, notifId, channel, title, text)
+        val notification = Notifications.alertNotification(this, notifId, channel, line)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
             startForeground(notifId, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK)
         } else {
@@ -92,7 +111,13 @@ class AlertService : Service() {
         holdWakeLock()
         val mp = MediaPlayer()
         player = mp
+        setPlaying(true)
+        setStream(Notifications.attributesOf(this).volumeControlStream)
+        AlertSession.start(this)
         mp.setAudioAttributes(Notifications.attributesOf(this))
+        // The chosen type's own level over its own channel's maximum.
+        val level = Notifications.levelOf(this)
+        runCatching { mp.setVolume(level, level) }
         runCatching { mp.setWakeMode(this, PowerManager.PARTIAL_WAKE_LOCK) }
         mp.setOnCompletionListener { stopPlayback() }
         mp.setOnErrorListener { _, _, _ ->
@@ -112,7 +137,7 @@ class AlertService : Service() {
         val attributes = Notifications.attributesOf(this)
         runCatching {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                val request = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT)
+                val request = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_EXCLUSIVE)
                     .setAudioAttributes(attributes)
                     .setWillPauseWhenDucked(false)
                     .setOnAudioFocusChangeListener { }
@@ -148,6 +173,8 @@ class AlertService : Service() {
         runCatching { player?.stop() }
         runCatching { player?.release() }
         player = null
+        setPlaying(false)
+        AlertSession.stopIfSilent()
     }
 
     private fun stopPlayback() {
@@ -159,6 +186,11 @@ class AlertService : Service() {
         else {
             @Suppress("DEPRECATION")
             stopForeground(true)
+        }
+        // The player stopping is not the whole finish: the notification goes too, so nothing of the
+        // alert is left sitting in his shade.
+        runCatching {
+            (getSystemService(Context.NOTIFICATION_SERVICE) as android.app.NotificationManager).cancel(notifId)
         }
         stopSelf()
     }

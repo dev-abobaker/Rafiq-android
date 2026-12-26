@@ -55,7 +55,7 @@ class SplashActivity : BaseActivity() {
         root.addView(TextView(this).apply {
             setText(R.string.app_name)
             textSize = 26f
-            typeface = ResourcesCompat.getFont(this@SplashActivity, R.font.amiri_bold)
+            typeface = com.abobakerahmed.rafiq.ui.Fonts.bold(this@SplashActivity)
             setTextColor(Ui.onSurface(this@SplashActivity))
             gravity = Gravity.CENTER
         })
@@ -67,7 +67,7 @@ class SplashActivity : BaseActivity() {
             setPadding(0, Ui.dp(this@SplashActivity, 8f), 0, 0)
         })
         root.addView(TextView(this).apply {
-            text = getString(R.string.version_fmt, BuildConfig.VERSION_NAME)
+            text = getString(R.string.version_fmt, com.abobakerahmed.rafiq.core.Updates.installedLabel(this@SplashActivity))
             textSize = 12f
             setTextColor(Ui.onSurfaceVariant(this@SplashActivity))
             gravity = Gravity.CENTER

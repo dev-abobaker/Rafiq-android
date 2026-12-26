@@ -26,6 +26,13 @@ object Notifications {
     // first created and ignores every later change, so a channel that was once made without a
     // sound stays silent for ever. New ids give every install a channel that is born with sound.
     const val CH_ADHAN = "ch_adhan_v4"
+
+    /** Born silent on purpose: an alert that must not talk over the adhan posts here instead. */
+    const val CH_QUIET = "ch_quiet_v1"
+
+    /** The channel an alert should use right now: its own, or the quiet one during the adhan. */
+    fun channelWhileAdhan(context: android.content.Context, normal: String): String =
+        if (AdhanPlaying.on) CH_QUIET else normal
     const val CH_SALLATI = "ch_sallati_v4"
     const val CH_IQAMA = "ch_iqama_v4"
     const val CH_REMINDERS = "ch_reminders_v4"
@@ -47,11 +54,32 @@ object Notifications {
     }
 
     /** The four alert types the user can choose from, in the order he listed them. */
+    /**
+     * His rule for the four types: the ring, alarm and media types all carry the alarm's behaviour,
+     * so silent and vibrate do not silence a prayer alert, and the notification type keeps its own
+     * behaviour, so the phone's silent state still quiets it. How loud each one comes out is its
+     * own channel's level, applied by [levelOf].
+     */
     fun usageOf(stream: Int): Int = when (stream) {
-        0 -> AudioAttributes.USAGE_NOTIFICATION_RINGTONE
-        1 -> AudioAttributes.USAGE_ALARM
-        2 -> AudioAttributes.USAGE_MEDIA
+        0, 1, 2 -> AudioAttributes.USAGE_ALARM
         else -> AudioAttributes.USAGE_NOTIFICATION
+    }
+
+    /**
+     * How loud the chosen type comes out, as its own channel's level over that channel's maximum:
+     * the ring slider governs the ring type, the media slider the media type, the alarm slider the
+     * alarm type. The notification type is not scaled, because it already plays on its own stream.
+     */
+    fun levelOf(context: android.content.Context): Float {
+        val chosen = Prefs(context).alertStream
+        if (chosen >= 3) return 1f
+        val audio = context.getSystemService(android.content.Context.AUDIO_SERVICE) as? android.media.AudioManager
+            ?: return 1f
+        val stream = streamOf(chosen)
+        val max = runCatching { audio.getStreamMaxVolume(stream) }.getOrDefault(0)
+        if (max <= 0) return 1f
+        val now = runCatching { audio.getStreamVolume(stream) }.getOrDefault(max)
+        return (now.toFloat() / max).coerceIn(0f, 1f)
     }
 
     /** The audio attributes for the chosen alert type, so playback follows the setting. */
@@ -76,6 +104,9 @@ object Notifications {
         0 -> android.media.AudioManager.STREAM_RING
         1 -> android.media.AudioManager.STREAM_ALARM
         2 -> android.media.AudioManager.STREAM_MUSIC
+        // The stream the chosen type's own level is read from: the notification type keeps its own
+        // stream and its own behaviour, the other three read their level from their own channel
+        // while playing with the alarm's behaviour.
         else -> android.media.AudioManager.STREAM_NOTIFICATION
     }
 
@@ -142,6 +173,22 @@ object Notifications {
 
         // Every channel is created here with its sound already set and an importance that makes
         // sound. A sound-bearing channel is never created silent.
+        runCatching {
+            val manager = context.getSystemService(android.app.NotificationManager::class.java)
+            if (manager != null && manager.getNotificationChannel(CH_QUIET) == null) {
+                manager.createNotificationChannel(
+                    android.app.NotificationChannel(
+                        CH_QUIET,
+                        context.getString(R.string.channel_quiet),
+                        android.app.NotificationManager.IMPORTANCE_LOW
+                    ).apply {
+                        setSound(null, null)
+                        enableVibration(false)
+                        description = context.getString(R.string.channel_quiet_desc)
+                    }
+                )
+            }
+        }
         for (base in listOf(CH_ADHAN, CH_SALLATI, CH_IQAMA, CH_REMINDERS, CH_SALAWAT, CH_DUA, CH_QIYAM, CH_ADHKAR)) {
             val (nameRes, descRes, importance) = spec(base)
             val soundId = when (base) {
@@ -191,17 +238,43 @@ object Notifications {
         return null
     }
 
+    /**
+     * The colour the shade takes from the app: the accent in the mode in use. Android paints the
+     * app name and the tint behind the small icon with it; the small icon itself stays a mask the
+     * system tints white, and nothing an app does changes that.
+     */
+    private fun accentColor(context: Context): Int =
+        androidx.core.content.ContextCompat.getColor(
+            context,
+            if ((context.resources.configuration.uiMode and
+                    android.content.res.Configuration.UI_MODE_NIGHT_MASK) ==
+                android.content.res.Configuration.UI_MODE_NIGHT_YES
+            ) Prefs(context).accent.colorResDark else Prefs(context).accent.colorRes
+        )
+
+    /**
+     * The one line a notification carries. His rule for the shade: two lines only — the app name and
+     * the time the system draws, then this one line — so the alert and the message travel together
+     * and the clock time closes it: «العصر - حان وقت الاذان | 2:48 م».
+     */
+    fun line(context: Context, alert: String, message: String, time: String? = null): String =
+        if (time.isNullOrBlank()) context.getString(R.string.notif_line_plain, alert, message)
+        else context.getString(R.string.notif_line, alert, message, time)
+
     fun adhanServiceNotification(context: Context, prayer: Prayer, atText: String): Notification {
         val fullScreen = PendingIntent.getActivity(
             context, 40,
             AdhanActivity.intent(context, prayer.name, atText),
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
-        val title = context.getString(R.string.notif_adhan_title, context.getString(prayer.label))
+        val text = line(
+            context, Prayer.displayLabel(context, prayer),
+            context.getString(R.string.notif_adhan_now), atText
+        )
         return NotificationCompat.Builder(context, CH_ADHAN)
             .setSmallIcon(R.drawable.ic_stat_rafiq)
-            .setContentTitle(title)
-            .setContentText(atText)
+            .setColor(accentColor(context))
+            .setContentText(text)
             .setPriority(NotificationCompat.PRIORITY_MAX)
             .setCategory(NotificationCompat.CATEGORY_ALARM)
             .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
@@ -216,16 +289,15 @@ object Notifications {
     fun alarmNotification(
         context: Context,
         id: Int,
-        title: String,
-        text: String,
+        line: String,
         fullScreen: PendingIntent
     ) {
         // Swipeable unless he turned the lock on himself; the alarm screen takes it away when it ends.
         val lock = Prefs(context).notifLockDismiss
         val notification = NotificationCompat.Builder(context, CH_REMINDERS)
             .setSmallIcon(R.drawable.ic_stat_rafiq)
-            .setContentTitle(title)
-            .setContentText(text)
+            .setColor(accentColor(context))
+            .setContentText(line)
             .setPriority(NotificationCompat.PRIORITY_MAX)
             .setCategory(NotificationCompat.CATEGORY_ALARM)
             .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
@@ -243,7 +315,7 @@ object Notifications {
      * the delay he set after an alert has rung. [soundId] is null for a silent one.
      */
     /** The notification an alert carries while the app plays its sound. Silent, by design. */
-    fun alertNotification(context: Context, id: Int, channel: String, title: String, text: String): Notification {
+    fun alertNotification(context: Context, id: Int, channel: String, line: String): Notification {
         val lock = Prefs(context).notifLockDismiss
         val open = PendingIntent.getActivity(
             context, 60 + id, com.abobakerahmed.rafiq.ui.MainActivity.intent(context),
@@ -251,9 +323,8 @@ object Notifications {
         )
         return NotificationCompat.Builder(context, channel)
             .setSmallIcon(R.drawable.ic_stat_rafiq)
-            .setContentTitle(title)
-            .setContentText(text)
-            .setStyle(NotificationCompat.BigTextStyle().bigText(text))
+            .setColor(accentColor(context))
+            .setContentText(line)
             .setPriority(NotificationCompat.PRIORITY_HIGH)
             .setCategory(NotificationCompat.CATEGORY_ALARM)
             .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
@@ -268,23 +339,26 @@ object Notifications {
         context: Context,
         channel: String,
         id: Int,
-        title: String,
-        text: String,
+        line: String,
         soundId: String?,
-        cancelAt: Long? = null
+        cancelAt: Long? = null,
+        expandTo: String? = null
     ) {
         val lock = Prefs(context).notifLockDismiss
         val soundUri: Uri? = soundId?.let { SoundStore.uri(context, it) }
         val builder = NotificationCompat.Builder(context, channel)
             .setSmallIcon(R.drawable.ic_stat_rafiq)
-            .setContentTitle(title)
-            .setContentText(text)
+            .setColor(accentColor(context))
+            .setContentText(line)
             .setPriority(NotificationCompat.PRIORITY_HIGH)
             .setCategory(NotificationCompat.CATEGORY_ALARM)
-            // The full text, so a long dua is readable in the shade instead of one cut line.
-            .setStyle(NotificationCompat.BigTextStyle().bigText(text))
             .setOngoing(lock)
             .setAutoCancel(!lock)
+        // Only the dua after the adhan gets a second form: closed, the shade shows its one line;
+        // pulled open, the whole dua, with the system's own expand and collapse control beside it.
+        if (expandTo != null) {
+            builder.setStyle(NotificationCompat.BigTextStyle().bigText(expandTo))
+        }
         if (soundUri != null) {
             builder.setSound(soundUri, streamOf(Prefs(context).alertStream))
         }

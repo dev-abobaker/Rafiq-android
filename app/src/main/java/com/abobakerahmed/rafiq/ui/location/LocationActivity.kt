@@ -2,6 +2,7 @@ package com.abobakerahmed.rafiq.ui.location
 
 import android.content.Context
 import android.content.Intent
+import androidx.fragment.app.commitNow
 import android.os.Bundle
 import android.view.Gravity
 import android.view.View
@@ -62,6 +63,7 @@ class LocationActivity : BaseActivity() {
         render()
     }
 
+
     private fun card(): Pair<MaterialCardView, LinearLayout> {
         val ctx = this
         val card = MaterialCardView(ctx).apply {
@@ -114,6 +116,17 @@ class LocationActivity : BaseActivity() {
         setBackgroundColor(Ui.outline(this@LocationActivity))
     }
 
+    /**
+     * The line a card carries under its title, and the only one it carries: the rules between the
+     * items inside a card were cancelled, so a card's own rows sit apart by their spacing alone.
+     */
+    private fun titleRule() = divider().apply {
+        (layoutParams as LinearLayout.LayoutParams).apply {
+            topMargin = Ui.dp(this@LocationActivity, 2f)
+            bottomMargin = Ui.dp(this@LocationActivity, 6f)
+        }
+    }
+
     /** The six prayers in one row, the name over its time. */
     /**
      * The six times in one row, the name over its time. He wants this strip in 24-hour: that is
@@ -160,8 +173,36 @@ class LocationActivity : BaseActivity() {
         container.removeAllViews()
         container.addView(headerCard())
         container.addView(selectedCard())
+        // Full width, directly under the current-location card: it opens its own page.
+        container.addView(calcRowCard())
         container.addView(actionCards())
         container.addView(savedCard())
+    }
+
+    /** The row that opens «طريقة حساب الصلوات»: full width, the same card style as the page. */
+    private fun calcRowCard(): MaterialCardView {
+        val ctx = this
+        val (card, inner) = card()
+        val line = LinearLayout(ctx).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            isClickable = true
+            isFocusable = true
+            setOnClickListener { startActivity(PrayerCalcActivity.intent(ctx)) }
+        }
+        line.addView(TextView(ctx).apply {
+            text = getString(R.string.section_prayer_calc)
+            textSize = 14f
+            setTextColor(Ui.onSurface(ctx))
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+        })
+        line.addView(ImageView(ctx).apply {
+            setImageResource(R.drawable.ic_chevron)
+            imageTintList = android.content.res.ColorStateList.valueOf(Ui.onSurfaceVariant(ctx))
+            layoutParams = LinearLayout.LayoutParams(Ui.dp(ctx, 18f), Ui.dp(ctx, 18f))
+        })
+        inner.addView(line)
+        return card
     }
 
     /**
@@ -195,7 +236,8 @@ class LocationActivity : BaseActivity() {
             setOnClickListener { enableLocation() }
         }
         return com.abobakerahmed.rafiq.ui.Headers.build(
-            ctx, R.string.location_page_title, R.drawable.ic_target,
+            // No mark beside the page name: he asked for the icon next to «الموقع» to go.
+            ctx, R.string.location_page_title, 0,
             trailing = listOf(action), leading = back
         )
     }
@@ -239,6 +281,7 @@ class LocationActivity : BaseActivity() {
         })
         head.addView(add)
         inner.addView(head)
+        inner.addView(titleRule())
         inner.addView(TextView(ctx).apply {
             text = place.label.ifBlank { getString(R.string.location_unknown) }
             textSize = 17f
@@ -251,12 +294,6 @@ class LocationActivity : BaseActivity() {
                 R.string.location_coords_pair_fmt, format(place.longitude), format(place.latitude)
             )))
             inner.addView(detail(getString(R.string.location_tz_fmt, place.timezone.id)))
-            inner.addView(View(ctx).apply {
-                layoutParams = LinearLayout.LayoutParams(
-                    LinearLayout.LayoutParams.MATCH_PARENT, Ui.dp(ctx, 1f)
-                ).apply { topMargin = Ui.dp(ctx, 10f); bottomMargin = Ui.dp(ctx, 6f) }
-                setBackgroundColor(Ui.outline(ctx))
-            })
             val saved = SavedPlaces.current(ctx, prefs)
             inner.addView(timesRow(saved?.let { SavedPlaces.times(prefs, it) }))
         } else {
@@ -289,7 +326,7 @@ class LocationActivity : BaseActivity() {
             }
             inner.addView(TextView(ctx).apply {
                 text = getString(labelRes)
-                textSize = 13f
+                textSize = 11.5f
                 typeface = com.abobakerahmed.rafiq.ui.Fonts.bold(ctx)
                 setTextColor(Ui.onSurface(ctx))
                 gravity = Gravity.CENTER
@@ -300,7 +337,10 @@ class LocationActivity : BaseActivity() {
             card.setOnClickListener { onClick() }
             return card
         }
-        row.addView(tile(R.string.location_use_device) { useDevice() })
+        // The same single path as «تحديث الموقع»: it must fetch, not only switch the mode.
+        row.addView(tile(R.string.location_use_device) {
+            com.abobakerahmed.rafiq.core.LocationRefresh.run(this) { render() }
+        })
         row.addView(tile(R.string.location_choose_city) { pickCity() })
         return row
     }
@@ -317,13 +357,13 @@ class LocationActivity : BaseActivity() {
             layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
         })
         inner.addView(headRow)
+        inner.addView(titleRule())
         val list = SavedPlaces.all(prefs)
         if (list.isEmpty()) {
             inner.addView(detail(getString(R.string.location_saved_empty)))
             return card
         }
         for ((index, place) in list.withIndex()) {
-            if (index > 0) inner.addView(divider())
             val block = LinearLayout(ctx).apply {
                 orientation = LinearLayout.VERTICAL
                 setPadding(0, Ui.dp(ctx, 8f), 0, Ui.dp(ctx, 8f))
@@ -341,8 +381,8 @@ class LocationActivity : BaseActivity() {
                 layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
             })
             head.addView(ImageView(ctx).apply {
-                setImageResource(R.drawable.ic_trash)
-                imageTintList = android.content.res.ColorStateList.valueOf(Ui.onSurfaceVariant(ctx))
+                setImageResource(R.drawable.ic_delete)
+                imageTintList = android.content.res.ColorStateList.valueOf(Ui.primary(ctx))
                 layoutParams = LinearLayout.LayoutParams(Ui.dp(ctx, 18f), Ui.dp(ctx, 18f))
                 setOnClickListener { confirmRemove(place) }
             })
@@ -373,11 +413,32 @@ class LocationActivity : BaseActivity() {
     private fun addCurrent() {
         val current = SavedPlaces.current(this, prefs)
         if (current == null) {
-            MaterialAlertDialogBuilder(this)
+            com.abobakerahmed.rafiq.ui.Dialogs.builder(this)
                 .setTitle(R.string.location_page_title)
                 .setMessage(R.string.location_unknown)
                 .setPositiveButton(R.string.save, null)
                 .show()
+            return
+        }
+        // The name is resolved from these same coordinates first; if it cannot be, say so instead
+        // of writing whatever name was left over from the previous place.
+        if (prefs.locationMode == Prefs.MODE_DEVICE &&
+            prefs.locationLabel.isNullOrBlank()
+        ) {
+            val lat = current.latitude
+            val lon = current.longitude
+            android.widget.Toast.makeText(this, R.string.location_updating, android.widget.Toast.LENGTH_SHORT).show()
+            Thread {
+                val name = com.abobakerahmed.rafiq.core.LocationHelper.label(this, lat, lon, arabic = true)
+                val nameEn = com.abobakerahmed.rafiq.core.LocationHelper.label(this, lat, lon, arabic = false)
+                runOnUiThread {
+                    val named = com.abobakerahmed.rafiq.core.SavedPlace(
+                        name, nameEn, lat, lon, current.timezone
+                    )
+                    com.abobakerahmed.rafiq.core.SavedPlaces.add(prefs, named)
+                    render()
+                }
+            }.start()
             return
         }
         SavedPlaces.add(prefs, current)
@@ -385,7 +446,7 @@ class LocationActivity : BaseActivity() {
     }
 
     private fun confirmRemove(place: SavedPlace) {
-        MaterialAlertDialogBuilder(this)
+        com.abobakerahmed.rafiq.ui.Dialogs.builder(this)
             .setTitle(R.string.location_remove_title)
             .setMessage(place.label(Dates.isArabic()))
             .setPositiveButton(R.string.reminder_delete) { _, _ ->
@@ -402,10 +463,7 @@ class LocationActivity : BaseActivity() {
     private fun permissionGranted(): Boolean =
         androidx.core.content.ContextCompat.checkSelfPermission(
             this, android.Manifest.permission.ACCESS_FINE_LOCATION
-        ) == android.content.pm.PackageManager.PERMISSION_GRANTED ||
-            androidx.core.content.ContextCompat.checkSelfPermission(
-                this, android.Manifest.permission.ACCESS_COARSE_LOCATION
-            ) == android.content.pm.PackageManager.PERMISSION_GRANTED
+        ) == android.content.pm.PackageManager.PERMISSION_GRANTED
 
     private fun systemLocationOn(): Boolean {
         val manager = getSystemService(Context.LOCATION_SERVICE) as? android.location.LocationManager
@@ -445,8 +503,8 @@ class LocationActivity : BaseActivity() {
             return
         }
         awaitingLocation = false
-        useDevice()
-        render()
+        // A ready location means the label said «تحديث الموقع»: fetch a new fix.
+        useDevice(fetchNow = true)
     }
 
     override fun onRequestPermissionsResult(
@@ -474,10 +532,22 @@ class LocationActivity : BaseActivity() {
         render()
     }
 
-    private fun useDevice() {
+    /**
+     * Switches to the phone's own position and, when this is a refresh, actually asks for a fresh
+     * fix: the old version only changed the mode and redrew, so the button did nothing.
+     */
+    private fun useDevice(fetchNow: Boolean = false) {
         prefs.locationMode = Prefs.MODE_DEVICE
-        PrayerScheduler.arm(this)
-        render()
+        if (!fetchNow) {
+            PrayerScheduler.arm(this)
+            render()
+            return
+        }
+        if (!permissionGranted() || !systemLocationOn()) {
+            enableLocation()
+            return
+        }
+        com.abobakerahmed.rafiq.core.LocationRefresh.run(this) { render() }
     }
 
     private fun pickCity() {
@@ -513,7 +583,7 @@ class LocationActivity : BaseActivity() {
             }
         }
         list.adapter = adapter
-        val dialog = MaterialAlertDialogBuilder(ctx)
+        val dialog = com.abobakerahmed.rafiq.ui.Dialogs.builder(ctx)
             .setTitle(R.string.search_city_hint)
             .setView(box)
             .setNegativeButton(R.string.cancel, null)

@@ -46,11 +46,11 @@ object SoundStore {
     private const val DIR = "sounds"
 
     private fun rawId(id: String): Int? = when (id) {
-        BUNDLED_QATAMI -> R.raw.qatami
+        BUNDLED_QATAMI -> R.raw.adhan_qatami
         BUNDLED_SUHOOR -> R.raw.suhoor
         BUNDLED_RAFIQ -> R.raw.rafiq_tone
         BUNDLED_FAJR_ALAFASY -> R.raw.adhan_fajr_alafasy
-        BUNDLED_ADHAN_KAMIL -> R.raw.adhan_kamil
+        BUNDLED_ADHAN_KAMIL -> R.raw.adhan_other
         BUNDLED_IQAMA_HUSARY -> R.raw.iqama_husary
         BUNDLED_IQAMA_PHRASE -> R.raw.iqama_phrase
         BUNDLED_ADHKAR_ALERT -> R.raw.adhkar_alert

@@ -1,0 +1,5 @@
+# Rafiq golden baselines
+# mushaf-page: not in his list on r125 (commit 0a6f9d1)
+# sounds: not in his list on r125 (commit 0a6f9d1)
+mushaf-page=829fa82c3ce19d5e636bfbd6b7508800
+sounds=d437ac1d44ac3f8766105fa8fe7c5cb5

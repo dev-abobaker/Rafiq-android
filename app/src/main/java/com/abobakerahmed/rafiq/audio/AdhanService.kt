@@ -12,6 +12,7 @@ import android.os.Build
 import android.os.IBinder
 import android.os.PowerManager
 import androidx.core.content.ContextCompat
+import com.abobakerahmed.rafiq.core.AlertSession
 import com.abobakerahmed.rafiq.core.Notifications
 import com.abobakerahmed.rafiq.core.Prayer
 import com.abobakerahmed.rafiq.core.Prefs
@@ -29,6 +30,22 @@ class AdhanService : Service() {
     companion object {
         const val ACTION_PLAY = "com.abobakerahmed.rafiq.PLAY"
         const val ACTION_STOP = "com.abobakerahmed.rafiq.STOP"
+
+        /** True while this service is making a sound: the volume keys ask this before acting. */
+        @Volatile
+        var playing: Boolean = false
+            private set
+
+        fun setPlaying(value: Boolean) { playing = value }
+
+        /** The stream this sound is actually on, for «مستوى الصوت». */
+        @Volatile
+        var playingStream: Int = android.media.AudioManager.STREAM_ALARM
+            private set
+
+        fun setStream(value: Int) { playingStream = value }
+
+        const val ACTION_MUTE = "com.abobakerahmed.rafiq.ADHAN_MUTE"
         const val EXTRA_PRAYER = "prayer"
         const val EXTRA_AT_TEXT = "at_text"
         const val EXTRA_SOUND = "sound"
@@ -56,6 +73,20 @@ class AdhanService : Service() {
             }
         }
 
+        /** The volume key's stop: nothing is left behind, so the notification goes at once. */
+        fun stopNow(context: Context) {
+            runCatching {
+                context.startService(
+                    Intent(context, AdhanService::class.java).apply {
+                        action = ACTION_STOP
+                        putExtra(EXTRA_NOW, true)
+                    }
+                )
+            }
+        }
+
+        const val EXTRA_NOW = "now"
+
         fun stop(context: Context) {
             runCatching {
                 context.startService(Intent(context, AdhanService::class.java).apply { action = ACTION_STOP })
@@ -77,8 +108,12 @@ class AdhanService : Service() {
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        if (intent?.action == ACTION_MUTE) {
+            runCatching { player?.setVolume(0f, 0f) }
+            return START_STICKY
+        }
         if (intent?.action == ACTION_STOP) {
-            stopPlayback()
+            stopPlayback(now = intent.getBooleanExtra(EXTRA_NOW, false))
             return START_NOT_STICKY
         }
         val prefs = Prefs(this)
@@ -137,7 +172,14 @@ class AdhanService : Service() {
 
         val mp = MediaPlayer()
         player = mp
+        setPlaying(true)
+        setStream(audioAttributes.volumeControlStream)
+        AlertSession.start(this)
         mp.setAudioAttributes(audioAttributes)
+        // The chosen type's own level, over its own channel's maximum, while the sound plays with
+        // the alarm's behaviour.
+        val level = com.abobakerahmed.rafiq.core.Notifications.levelOf(this)
+        runCatching { mp.setVolume(level, level) }
         runCatching { mp.setWakeMode(this, PowerManager.PARTIAL_WAKE_LOCK) }
         mp.setOnCompletionListener {
             val next = followUps.removeFirstOrNull()
@@ -149,9 +191,13 @@ class AdhanService : Service() {
                     releaseWakeLock()
                     announceDua(true)
                     stopHandler.removeCallbacksAndMessages(null)
-                    stopHandler.postDelayed({ stopPlayback() }, DUA_OVERLAY_MS)
+                    // The silence begins when the dua is over, not when the adhan began.
+                    stopHandler.postDelayed({ silentAfterAdhan(); stopPlayback() }, DUA_OVERLAY_MS)
                 }
-                else -> stopPlayback()
+                else -> {
+                    silentAfterAdhan()
+                    stopPlayback()
+                }
             }
         }
         mp.setOnErrorListener { _, _, _ ->
@@ -171,7 +217,7 @@ class AdhanService : Service() {
         val am = getSystemService(Context.AUDIO_SERVICE) as? AudioManager ?: return
         runCatching {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                val request = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT)
+                val request = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_EXCLUSIVE)
                     .setAudioAttributes(audioAttributes)
                     .setWillPauseWhenDucked(false)
                     .setOnAudioFocusChangeListener { }
@@ -224,9 +270,29 @@ class AdhanService : Service() {
         runCatching { player?.stop() }
         runCatching { player?.release() }
         player = null
+        setPlaying(false)
+        AlertSession.stopIfSilent()
     }
 
-    private fun stopPlayback() {
+    /**
+     * Silent at prayer begins here, when the adhan has finished playing (and the dua after it,
+     * when it is on), and never at the prayer's own minute: silencing the phone first is what made
+     * the adhan itself arrive with no sound. The end of the silence is placed at the same moment,
+     * so the phone can never be left silent with nothing to bring it back.
+     */
+    private fun silentAfterAdhan() {
+        val prefs = Prefs(this)
+        // The prayer this service is playing for, recorded when playback started.
+        val key = (playingPrayer ?: return).lowercase()
+        if (!com.abobakerahmed.rafiq.core.SilentAtPrayer.applies(prefs, key)) return
+        if (com.abobakerahmed.rafiq.core.SilentAtPrayer.engage(this, prefs)) {
+            com.abobakerahmed.rafiq.core.SilentAtPrayer.armEnd(
+                this, com.abobakerahmed.rafiq.core.SilentAtPrayer.minutesFor(prefs, key)
+            )
+        }
+    }
+
+    private fun stopPlayback(now: Boolean = false) {
         announceDua(false)
         stopPlayerOnly()
         abandonFocus()
@@ -235,7 +301,9 @@ class AdhanService : Service() {
         playingPrayer = null
         // The adhan's notification goes when the adhan ends, not when he swipes it: at once, or
         // after the delay he set. Detaching keeps it alive for that delay instead of orphaning it.
-        val after = com.abobakerahmed.rafiq.core.Prefs(this).notifAfterMinutes
+        // A stop he pressed leaves nothing behind; the delay he configured is for a sound that
+        // finished on its own.
+        val after = if (now) 0 else com.abobakerahmed.rafiq.core.Prefs(this).notifAfterMinutes
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
             stopForeground(if (after > 0) STOP_FOREGROUND_DETACH else STOP_FOREGROUND_REMOVE)
         } else {
@@ -247,6 +315,9 @@ class AdhanService : Service() {
         } else {
             com.abobakerahmed.rafiq.core.NotifCancel.cancelNow(this, com.abobakerahmed.rafiq.core.Notifications.ID_ADHAN)
         }
+        // The adhan is over, so its full screen goes with it: it was the adhan's screen, not a page
+        // he has to close himself. The dua's own screen closes the same way when its sound ends.
+        com.abobakerahmed.rafiq.core.SoundScreens.close(this)
         stopSelf()
     }
 

@@ -67,6 +67,8 @@ object PrayerScheduler {
 
     /** Arms the next occurrence of every prayer and kind; returns how many alarms are live. */
     fun arm(context: Context): Int {
+        // His occasions ride the same arming pass.
+        runCatching { OccasionScheduler.arm(context) }
         runCatching { WidgetRender.refresh(context) }
         val prefs = Prefs(context)
         val am = context.getSystemService(AlarmManager::class.java) ?: return 0

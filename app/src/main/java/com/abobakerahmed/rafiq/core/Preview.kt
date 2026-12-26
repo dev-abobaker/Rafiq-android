@@ -15,6 +15,24 @@ object Preview {
      * the screen that was showing it.
      */
     const val ACTION_STOPPED = "abobaker.rafiq.action.PREVIEW_STOPPED"
+
+    /**
+     * Set by a preview screen the moment it ends, and read once by the page that opened it. The
+     * broadcast is sent while that page is paused, so a page that only listens for it can miss it;
+     * this flag is read again when the page comes back to the front, which cannot be missed.
+     */
+    @Volatile
+    private var endedFlag = false
+
+    fun markEnded() {
+        endedFlag = true
+    }
+
+    fun takeEnded(): Boolean {
+        val was = endedFlag
+        endedFlag = false
+        return was
+    }
 }
 
 /**
@@ -25,7 +43,34 @@ object Preview {
 object PreviewAudio {
     private var player: android.media.MediaPlayer? = null
 
-    val playing: Boolean get() = player != null
+    /**
+     * A screen that plays its own tone (the reminder and occasion editors) hands over the way to
+     * stop it, so the volume keys and «إيقاف» reach that sound too. Without this the sound was
+     * invisible to the shared layer and a key press did nothing while it played.
+     */
+    private var adoptedStop: (() -> Unit)? = null
+
+    val playing: Boolean get() = player != null || adoptedStop != null
+
+    /** Takes over a sound another screen is playing, by the one call that ends it. */
+    fun adopt(context: android.content.Context, stop: () -> Unit) {
+        adoptedStop = stop
+        AlertSession.start(context)
+    }
+
+    /** Called when the adopting screen has ended its sound by itself. */
+    fun releaseAdopted() {
+        adoptedStop = null
+        AlertSession.stopIfSilent()
+    }
+
+    /** The stream the preview is on, for «مستوى الصوت». */
+    @Volatile
+    var playingStream: Int = android.media.AudioManager.STREAM_NOTIFICATION
+        private set
+
+    /** A screen that adopted its own player tells the layer which stream that player is on. */
+    fun playingStreamOf(stream: Int) { playingStream = stream }
 
     /** Plays one sound id once, so the preview is the real tone. */
     fun play(context: android.content.Context, id: String) {
@@ -39,11 +84,40 @@ object PreviewAudio {
                 start()
             }
         }.getOrNull()
+        playingStream = Notifications.attributesOf(context).volumeControlStream
+        // The preview sounds exactly as the alert will: the chosen type's own level.
+        runCatching { player?.setVolume(Notifications.levelOf(context), Notifications.levelOf(context)) }
+        if (player != null) AlertSession.start(context)
     }
 
     fun stop() {
         runCatching { player?.stop() }
         runCatching { player?.release() }
         player = null
+        onVolumeKey = null
+        val adopted = adoptedStop
+        adoptedStop = null
+        runCatching { adopted?.invoke() }
+        AlertSession.stopIfSilent()
+    }
+
+    /**
+     * What the volume keys do while a preview is playing. The settings page sets this when it starts
+     * one, so «إجراءات أزرار الصوت» works in «وضع معاينة» exactly as it does on a live alert.
+     */
+    var onVolumeKey: ((Int, Boolean) -> Unit)? = null
+
+    /** Silences the preview without ending it, for the mute action. */
+    fun mute() {
+        runCatching { player?.setVolume(0f, 0f) }
+        // A screen's own player has no mute of its own: silencing it means ending it.
+        val adopted = adoptedStop
+        adoptedStop = null
+        runCatching { adopted?.invoke() }
+    }
+
+    /** The preview's own loudness, for «مستوى الصوت». */
+    fun setLevel(level: Float) {
+        runCatching { player?.setVolume(level, level) }
     }
 }

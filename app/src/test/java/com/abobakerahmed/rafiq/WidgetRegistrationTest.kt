@@ -21,7 +21,7 @@ import org.robolectric.annotation.Config
 class WidgetRegistrationTest {
 
     @Test
-    fun bothWidgetsAreRegistered() {
+    fun theRowWidgetIsRegistered() {
         val ctx = ApplicationProvider.getApplicationContext<Context>()
         val pm = ctx.packageManager
         val intent = Intent(AppWidgetManager.ACTION_APPWIDGET_UPDATE).setPackage(ctx.packageName)
@@ -46,13 +46,7 @@ class WidgetRegistrationTest {
                 " updateMs=" + p.updatePeriodMillis +
                 " resizeMode=" + p.resizeMode)
         }
-        for (cls in listOf(
-            com.abobakerahmed.rafiq.core.RafiqWidgetWide::class.java,
-            com.abobakerahmed.rafiq.core.RafiqWidgetRing::class.java,
-            com.abobakerahmed.rafiq.core.RafiqWidgetLines::class.java
-        )) {
-            val cn = ComponentName(ctx, cls)
-            println("REG lookup " + cls.simpleName + " ids=" + mgr.getAppWidgetIds(cn).size)
-        }
+        val cn = ComponentName(ctx, com.abobakerahmed.rafiq.core.RafiqWidgetRow::class.java)
+        println("REG lookup RafiqWidgetRow ids=" + mgr.getAppWidgetIds(cn).size)
     }
 }

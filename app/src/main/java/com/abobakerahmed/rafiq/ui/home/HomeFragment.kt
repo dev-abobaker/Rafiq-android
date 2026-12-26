@@ -33,7 +33,12 @@ import java.util.Calendar
  * The home screen on one screen: the next prayer card carrying the place, the compass header
  * and the direction line, then the prayer card headed by the date. Seven rows, no scrolling.
  */
-class HomeFragment : Fragment(), SensorEventListener {
+class HomeFragment : Fragment(), SensorEventListener, com.abobakerahmed.rafiq.ui.PageRebuild {
+    /** Builds this page again where it stands, from the resources as they are now. */
+    override fun rebuildPage() {
+        runCatching { onViewCreated(requireView(), null) }
+    }
+
 
     /** One row of the times card; the last third of the night is not a Prayer. */
     private data class Row(val key: String, val prayer: Prayer?, val labelRes: Int, val hasAlert: Boolean)
@@ -72,6 +77,17 @@ class HomeFragment : Fragment(), SensorEventListener {
 
     private var sensorManager: SensorManager? = null
     private var rotationSensor: Sensor? = null
+    /** When the phone has no rotation sensor, the accelerometer and magnetometer pair stands in. */
+    private var accelSensor: Sensor? = null
+    private var magnetSensor: Sensor? = null
+    private val accelValues = FloatArray(3)
+    private val magnetValues = FloatArray(3)
+    private var haveAccel = false
+    private var haveMagnet = false
+    /** Whether this phone has any sensor that can turn the dial at all. */
+    private var hasCompassSensor = false
+    /** Whether one of those sensors has actually delivered a reading since the screen opened. */
+    private var compassAlive = false
     private var declination: Double = 0.0
     private var bearing: Double = 0.0
     private val rowViews = mutableMapOf<String, Pair<TextView, TextView>>()
@@ -113,8 +129,10 @@ class HomeFragment : Fragment(), SensorEventListener {
                 startActivity(com.abobakerahmed.rafiq.ui.location.LocationActivity.intent(requireContext()))
             }
         }
-        view.findViewById<View>(R.id.date_menu).setOnClickListener { showHomeMenu(it) }
-        view.findViewById<View>(R.id.calendar_button).setOnClickListener { (activity as? MainActivity)?.openCalendar() }
+        // The calendar mark opens the date settings themselves — the same three the settings page
+        // has, through the same code — and the three dots open the list of rows to show or hide.
+        view.findViewById<View>(R.id.calendar_button).setOnClickListener { showDateSettings() }
+        view.findViewById<View>(R.id.date_menu).setOnClickListener { pickShownPrayers() }
 
         buildRows()
         // Every row he has ticked must be fully visible: once the layout is known, the rows share
@@ -128,9 +146,17 @@ class HomeFragment : Fragment(), SensorEventListener {
         })
         view.post { fitRows() }
         sensorManager = requireContext().getSystemService(Context.SENSOR_SERVICE) as? SensorManager
+        // Any of the three rotation sensors will do; a phone that reports none of them falls back
+        // to the accelerometer and magnetometer pair rather than showing a dead dial.
         rotationSensor = sensorManager?.getDefaultSensor(Sensor.TYPE_ROTATION_VECTOR)
+            ?: sensorManager?.getDefaultSensor(Sensor.TYPE_GAME_ROTATION_VECTOR)
+            ?: sensorManager?.getDefaultSensor(Sensor.TYPE_GEOMAGNETIC_ROTATION_VECTOR)
+        if (rotationSensor == null) {
+            accelSensor = sensorManager?.getDefaultSensor(Sensor.TYPE_ACCELEROMETER)
+            magnetSensor = sensorManager?.getDefaultSensor(Sensor.TYPE_MAGNETIC_FIELD)
+        }
+        hasCompassSensor = rotationSensor != null || (accelSensor != null && magnetSensor != null)
         refreshAll()
-        if (!prefs.hasLocation) refreshLocation()
     }
 
     /**
@@ -176,7 +202,14 @@ class HomeFragment : Fragment(), SensorEventListener {
             val name = row.findViewById<TextView>(R.id.row_name)
             val time = row.findViewById<TextView>(R.id.row_time)
             val alert = row.findViewById<ImageView>(R.id.row_alert)
-            name.setText(spec.labelRes)
+            val friday = com.abobakerahmed.rafiq.core.Prayer.displayLabel(
+                requireContext(), spec.prayer ?: com.abobakerahmed.rafiq.core.Prayer.DHUHR
+            )
+            name.setText(
+                if (spec.prayer == com.abobakerahmed.rafiq.core.Prayer.DHUHR)
+                    com.abobakerahmed.rafiq.core.Prayer.displayLabel(requireContext(), spec.prayer)
+                else getString(spec.labelRes)
+            )
             // A long name shrinks first and ellipsizes after that, so it never reaches the time.
             androidx.core.widget.TextViewCompat.setAutoSizeTextTypeUniformWithConfiguration(
                 name, 10, 14, 1, android.util.TypedValue.COMPLEX_UNIT_SP
@@ -205,7 +238,7 @@ class HomeFragment : Fragment(), SensorEventListener {
                     // With the guard on, switching a prayer's alert off asks first; switching one
                     // on never asks.
                     if (!enabled && prefs.confirmAlertOff) {
-                        com.google.android.material.dialog.MaterialAlertDialogBuilder(requireContext())
+                        com.abobakerahmed.rafiq.ui.Dialogs.builder(requireContext())
                             .setTitle(R.string.confirm_alert_off_title)
                             .setMessage(getString(R.string.confirm_alert_off_body, name.text))
                             .setNegativeButton(R.string.cancel, null)
@@ -262,54 +295,40 @@ class HomeFragment : Fragment(), SensorEventListener {
         )
     }
 
-    private fun showHomeMenu(anchor: View) {
-        val popup = PopupMenu(requireContext(), anchor)
-        popup.menu.add(0, 1, 0, getString(R.string.menu_hijri))
-        popup.menu.add(0, 2, 1, getString(R.string.menu_greg))
-        popup.menu.add(0, 3, 2, getString(R.string.menu_times))
-        popup.menu.add(0, 4, 3, getString(R.string.menu_shown))
-        popup.menu.add(0, 5, 4, getString(R.string.menu_alerts))
-        popup.setOnMenuItemClickListener { item ->
-            when (item.itemId) {
-                1 -> pickHijriOffset()
-                2 -> pickGregorianFormat()
-                3 -> com.abobakerahmed.rafiq.ui.QuickPicks.method(requireContext()) { buildRows() }
-                4 -> pickShownPrayers()
-                5 -> pickAlerts()
-            }
-            true
-        }
-        popup.show()
-    }
+    private fun pickHijriOffset() =
+        com.abobakerahmed.rafiq.ui.settings.DateSettings.hijriOffset(requireContext(), prefs) { refreshAll() }
 
-    private fun pickHijriOffset() {
-        val options = listOf("-2", "-1", getString(R.string.calendar_none), "+1", "+2")
-        MaterialAlertDialogBuilder(requireContext())
-            .setTitle(R.string.menu_hijri)
-            .setSingleChoiceItems(options.toTypedArray(), prefs.hijriOffset + 2) { dialog, which ->
-                prefs.hijriOffset = which - 2
-                dialog.dismiss()
-                refreshAll()
+    /** The three date settings, in a window, backed by the one shared implementation. */
+    private fun showDateSettings() {
+        val ctx = requireContext()
+        val items = arrayOf(
+            getString(R.string.date_format_greg),
+            getString(R.string.date_format_hijri),
+            getString(R.string.settings_hijri_offset)
+        )
+        com.abobakerahmed.rafiq.ui.Dialogs.builder(ctx)
+            .setTitle(R.string.calendar_display)
+            .setItems(items) { _, which ->
+                when (which) {
+                    0 -> com.abobakerahmed.rafiq.ui.settings.DateSettings.gregPattern(ctx, prefs) {
+                        refreshAll()
+                    }
+                    1 -> com.abobakerahmed.rafiq.ui.settings.DateSettings.hijriFormat(ctx, prefs) {
+                        refreshAll()
+                    }
+                    else -> com.abobakerahmed.rafiq.ui.settings.DateSettings.hijriOffset(ctx, prefs) {
+                        refreshAll()
+                    }
+                }
             }
-            .show()
-    }
-
-    private fun pickGregorianFormat() {
-        val options = arrayOf(getString(R.string.greg_written), getString(R.string.greg_numeric))
-        MaterialAlertDialogBuilder(requireContext())
-            .setTitle(R.string.menu_greg)
-            .setSingleChoiceItems(options, prefs.gregFormat) { dialog, which ->
-                prefs.gregFormat = which
-                dialog.dismiss()
-                refreshAll()
-            }
+            .setNegativeButton(R.string.cancel, null)
             .show()
     }
 
     private fun pickShownPrayers() {
         val labels = rowsSpec.map { getString(it.labelRes) }.toTypedArray()
         val checked = BooleanArray(rowsSpec.size) { prefs.shownMask and (1 shl it) != 0 }
-        MaterialAlertDialogBuilder(requireContext())
+        com.abobakerahmed.rafiq.ui.Dialogs.builder(requireContext())
             .setTitle(R.string.shown_prayers_title)
             .setMultiChoiceItems(labels, checked) { _, which, isChecked ->
                 checked[which] = isChecked
@@ -329,7 +348,7 @@ class HomeFragment : Fragment(), SensorEventListener {
         val prayers = listOf(Prayer.FAJR, Prayer.DHUHR, Prayer.ASR, Prayer.MAGHRIB, Prayer.ISHA)
         val labels = prayers.map { getString(it.label) }.toTypedArray()
         val checked = BooleanArray(prayers.size) { prefs.prayerEnabled(prayers[it]) }
-        MaterialAlertDialogBuilder(requireContext())
+        com.abobakerahmed.rafiq.ui.Dialogs.builder(requireContext())
             .setTitle(R.string.menu_alerts)
             .setMultiChoiceItems(labels, checked) { _, which, isChecked -> checked[which] = isChecked }
             .setPositiveButton(android.R.string.ok) { _, _ ->
@@ -341,27 +360,21 @@ class HomeFragment : Fragment(), SensorEventListener {
             .show()
     }
 
+    /** The card's location control: the same one path the location page uses, never its own. */
     fun refreshLocation() {
-        if (!LocationHelper.hasPermission(requireContext())) {
-            (activity as? MainActivity)?.requestLocationPermission()
-            locationChip.text = getString(R.string.location_unknown)
-            return
-        }
-        LocationHelper.requestSingle(requireContext()) { loc ->
-            if (loc != null) {
-                prefs.latitude = loc.latitude.toFloat()
-                prefs.longitude = loc.longitude.toFloat()
-                prefs.locationLabel = LocationHelper.label(requireContext(), loc.latitude, loc.longitude, arabic = true)
-                prefs.locationLabelEn = LocationHelper.label(requireContext(), loc.latitude, loc.longitude, arabic = false)
-                PrayerScheduler.arm(requireContext())
-                view?.post { refreshAll() }
-            }
+        val host = activity ?: return
+        com.abobakerahmed.rafiq.core.LocationRefresh.run(host) { good ->
+            if (good) view?.post { refreshAll() } else view?.post { refreshAll() }
         }
     }
 
     override fun onResume() {
         super.onResume()
-        rotationSensor?.let { sensorManager?.registerListener(this, it, SensorManager.SENSOR_DELAY_UI) }
+        rotationSensor?.let { sensorManager?.registerListener(this, it, SensorManager.SENSOR_DELAY_GAME) }
+        if (rotationSensor == null) {
+            accelSensor?.let { sensorManager?.registerListener(this, it, SensorManager.SENSOR_DELAY_GAME) }
+            magnetSensor?.let { sensorManager?.registerListener(this, it, SensorManager.SENSOR_DELAY_GAME) }
+        }
         refreshAll()
         view?.post(ticker)
     }
@@ -469,6 +482,29 @@ class HomeFragment : Fragment(), SensorEventListener {
         }
     }
 
+    /**
+     * The line under the dial says which of the three states the compass is in: no sensor at all,
+     * a sensor that has not delivered a reading, or a working dial. The Kaaba caption is only for
+     * a compass that is actually turning.
+     */
+    private fun showCompassState() {
+        val line = directionLine
+        when {
+            !hasCompassSensor -> {
+                line.setText(R.string.qibla_no_sensor)
+                line.setTextColor(Ui.onSurfaceVariant(requireContext()))
+            }
+            !compassAlive -> {
+                line.setText(R.string.qibla_broken)
+                line.setTextColor(Ui.onSurfaceVariant(requireContext()))
+            }
+            else -> {
+                line.setText(R.string.kaaba_caption)
+                line.setTextColor(Ui.onSurfaceVariant(requireContext()))
+            }
+        }
+    }
+
     private fun updateQibla() {
         val place = Schedule.place(requireContext(), prefs)
         if (!place.valid) {
@@ -478,12 +514,11 @@ class HomeFragment : Fragment(), SensorEventListener {
         bearing = Qibla.bearing(place.latitude, place.longitude)
         compass.qiblaBearing = bearing
         qiblaBearingView.text = degreeIsland(bearing)
-        if (rotationSensor == null) {
+        if (!hasCompassSensor) {
             compass.heading = null
             qiblaHeadingView.text = "—"
-            directionLine.setText(R.string.qibla_no_sensor)
-            directionLine.setTextColor(Ui.onSurfaceVariant(requireContext()))
         }
+        showCompassState()
         val geo = android.hardware.GeomagneticField(
             place.latitude.toFloat(), place.longitude.toFloat(), 0f, System.currentTimeMillis()
         )
@@ -510,7 +545,7 @@ class HomeFragment : Fragment(), SensorEventListener {
 
         val justPassed = previous?.takeIf { now - it.second <= elapsedWindowMs }
         if (justPassed != null) {
-            nextName.setText(justPassed.first.label)
+            nextName.setText(com.abobakerahmed.rafiq.core.Prayer.displayLabel(requireContext(), justPassed.first))
             nextTime.text = TimeFmt.clock(Calendar.getInstance().apply { timeInMillis = justPassed.second })
             nextChip.text = getString(R.string.elapsed) + " +" + TimeFmt.countdown(now - justPassed.second)
             highlight(justPassed.first)
@@ -523,7 +558,7 @@ class HomeFragment : Fragment(), SensorEventListener {
             highlight(null)
             return
         }
-        nextName.setText(next.first.label)
+        nextName.setText(com.abobakerahmed.rafiq.core.Prayer.displayLabel(requireContext(), next.first))
         nextTime.text = TimeFmt.clock(Calendar.getInstance().apply { timeInMillis = next.second })
         nextChip.text = getString(R.string.remaining) + " " + TimeFmt.countdown(next.second - now)
         highlight(next.first)
@@ -534,11 +569,14 @@ class HomeFragment : Fragment(), SensorEventListener {
             val container = rowContainers[key] ?: continue
             val isCurrent = prayer != null && rowsSpec.firstOrNull { it.key == key }?.prayer == prayer
             if (isCurrent) {
-                container.background = android.graphics.drawable.GradientDrawable().apply {
-                    // A pill: the ends read as a half circle and the border runs edge to edge.
+                // A pill inside the row, not the whole row: the highlight is inset top and bottom so
+                // it never touches the divider under the header, which is where it read as too tall.
+                val pill = android.graphics.drawable.GradientDrawable().apply {
                     cornerRadius = 1000f
                     setStroke(Ui.dp(requireContext(), 1.2f), Ui.primary(requireContext()))
                 }
+                val inset = Ui.dp(requireContext(), 4f)
+                container.background = android.graphics.drawable.InsetDrawable(pill, 0, inset, 0, inset)
                 Ui.tint(views.first, Ui.primary(requireContext()))
                 Ui.tint(views.second, Ui.primary(requireContext()))
             } else {
@@ -550,14 +588,33 @@ class HomeFragment : Fragment(), SensorEventListener {
     }
 
     override fun onSensorChanged(event: SensorEvent) {
-        if (event.sensor.type != Sensor.TYPE_ROTATION_VECTOR) return
-        val matrix = FloatArray(9)
-        SensorManager.getRotationMatrixFromVector(matrix, event.values)
+        val rotation = FloatArray(9)
+        val ok = when (event.sensor.type) {
+            Sensor.TYPE_ROTATION_VECTOR,
+            Sensor.TYPE_GAME_ROTATION_VECTOR,
+            Sensor.TYPE_GEOMAGNETIC_ROTATION_VECTOR -> {
+                SensorManager.getRotationMatrixFromVector(rotation, event.values)
+                true
+            }
+            Sensor.TYPE_ACCELEROMETER -> {
+                System.arraycopy(event.values, 0, accelValues, 0, 3)
+                haveAccel = true
+                haveMagnet && SensorManager.getRotationMatrix(rotation, null, accelValues, magnetValues)
+            }
+            Sensor.TYPE_MAGNETIC_FIELD -> {
+                System.arraycopy(event.values, 0, magnetValues, 0, 3)
+                haveMagnet = true
+                haveAccel && SensorManager.getRotationMatrix(rotation, null, accelValues, magnetValues)
+            }
+            else -> false
+        }
+        if (!ok) return
         val orientation = FloatArray(3)
-        SensorManager.getOrientation(matrix, orientation)
+        SensorManager.getOrientation(rotation, orientation)
         val azimuth = Math.toDegrees(orientation[0].toDouble())
         val heading = (azimuth + declination + 360.0) % 360.0
         compass.heading = heading
+        compassAlive = true
         qiblaHeadingView.text = degreeIsland(heading)
         updateDirectionLine(heading)
     }
@@ -565,9 +622,9 @@ class HomeFragment : Fragment(), SensorEventListener {
     override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) {
         if (accuracy == SensorManager.SENSOR_STATUS_UNRELIABLE) {
             compass.heading = null
+            compassAlive = false
             qiblaHeadingView.text = "—"
-            directionLine.setText(R.string.qibla_no_sensor)
-            directionLine.setTextColor(Ui.onSurfaceVariant(requireContext()))
+            showCompassState()
         }
     }
 }

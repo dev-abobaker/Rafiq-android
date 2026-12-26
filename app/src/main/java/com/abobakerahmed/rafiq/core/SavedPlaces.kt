@@ -101,12 +101,24 @@ object SavedPlaces {
     fun current(context: android.content.Context, prefs: Prefs): SavedPlace? {
         val place = Places.resolve(context, prefs)
         if (!place.valid) return null
+        // The name must belong to the coordinates being saved. On the device position that is the
+        // device label, never the city name left over from whatever place was chosen before.
+        val device = prefs.locationMode == Prefs.MODE_DEVICE
+        val name = if (device) {
+            prefs.locationLabel?.takeIf { it.isNotBlank() } ?: place.label
+        } else {
+            prefs.cityName?.takeIf { it.isNotBlank() } ?: place.label
+        }
+        val nameEn = if (device) {
+            prefs.locationLabelEn?.takeIf { it.isNotBlank() }
+                ?: prefs.locationLabel?.takeIf { it.isNotBlank() } ?: place.label
+        } else {
+            prefs.cityNameEn?.takeIf { it.isNotBlank() } ?: place.label
+        }
         return SavedPlace(
-            prefs.cityName ?: place.label,
-            prefs.cityNameEn ?: place.label,
-            place.latitude,
-            place.longitude,
-            prefs.cityTimezone ?: place.timezone.id
+            name, nameEn,
+            place.latitude, place.longitude,
+            if (device) place.timezone.id else (prefs.cityTimezone ?: place.timezone.id)
         )
     }
 

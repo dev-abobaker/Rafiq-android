@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Style 2's background: the app's own charcoal, one flat colour, drawn as a vector so it stays
+     sharp. Its own file so changing it cannot move any other style's background. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp" android:height="108dp"
+    android:viewportWidth="108" android:viewportHeight="108">
+    <path android:fillColor="#FF171717" android:pathData="M0,0 h108 v108 h-108 z"/>
+</vector>

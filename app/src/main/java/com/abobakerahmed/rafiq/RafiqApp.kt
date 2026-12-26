@@ -12,7 +12,27 @@ import com.abobakerahmed.rafiq.core.ThemeManager
 class RafiqApp : Application() {
     override fun onCreate() {
         super.onCreate()
+        // Before anything else, so a death anywhere in the app leaves its trace behind.
+        runCatching { com.abobakerahmed.rafiq.core.CrashLog.install(this) }
+        com.abobakerahmed.rafiq.core.AppIcon.migrate(this)
+        com.abobakerahmed.rafiq.core.AppIcon.ensureOne(this)
+        com.abobakerahmed.rafiq.core.AppIcon.applyRamadan(this)
+        com.abobakerahmed.rafiq.core.AppIcon.arm(this)
         val prefs = Prefs(this)
+        // The trial ends a few seconds after the app is up: if it is still marked on the next start,
+        // the face took the process down.
+        if (prefs.fontTrialAt > 0L) {
+            android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({
+                runCatching { if (Prefs(this).fontTrialAt > 0L) Prefs(this).fontTrialAt = 0L }
+            }, 8000L)
+        }
+        // A font file he picked is on trial while the app runs with it. If the last run ended while it
+        // was still on trial, that face is what took the process down — a native death inside the font
+        // engine cannot be caught — so it is dropped here and the app comes back on the safe face.
+        runCatching { com.abobakerahmed.rafiq.ui.Fonts.dropFailedTrial(this) }
+        // The same recovery on every start: a silence left behind by a force-stop, an update or a
+        // reboot is ended if its time has passed, or given its end alarm again if it has not.
+        runCatching { com.abobakerahmed.rafiq.core.SilentAtPrayer.recover(this, prefs) }
         Dates.forceArabic = when (prefs.lang) {
             AppLang.ARABIC -> true
             AppLang.ENGLISH -> false

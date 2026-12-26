@@ -26,6 +26,39 @@ import java.io.FileOutputStream
  * full-screen-over-the-lock-screen behaviour: stop and snooze stay where they are.
  */
 object ScreenStyle {
+    /**
+     * A colour code he typed, as one number. Accepted: #AARRGGBB (eight digits, the form he wrote),
+     * #RRGGBB (six), and the short #ARGB / #RGB forms, with or without the hash. Anything else
+     * returns null so the caller can tell him instead of guessing.
+     */
+    fun parseColor(text: String): Int? {
+        val raw = text.trim().removePrefix("#").removePrefix("0x").removePrefix("0X")
+        if (raw.isEmpty() || raw.length !in intArrayOf(3, 4, 6, 8)) return null
+        if (!raw.all { it.isDigit() || it.lowercaseChar() in 'a'..'f' }) return null
+        // Long, not Int: eight digits starting with FF do not fit an Int and threw.
+        fun hex(part: String) = part.toLong(16)
+        val value: Long = when (raw.length) {
+            3 -> {
+                // #RGB: every digit doubles, and the colour is opaque.
+                val r = hex(raw[0].toString() + raw[0])
+                val g = hex(raw[1].toString() + raw[1])
+                val b = hex(raw[2].toString() + raw[2])
+                (0xFFL shl 24) or (r.toLong() shl 16) or (g.toLong() shl 8) or b.toLong()
+            }
+            4 -> {
+                // #ARGB
+                val a = hex(raw[0].toString() + raw[0])
+                val r = hex(raw[1].toString() + raw[1])
+                val g = hex(raw[2].toString() + raw[2])
+                val b = hex(raw[3].toString() + raw[3])
+                (a.toLong() shl 24) or (r.toLong() shl 16) or (g.toLong() shl 8) or b.toLong()
+            }
+            6 -> (0xFFL shl 24) or hex(raw)
+            else -> hex(raw)
+        }
+        return value.toInt()
+    }
+
 
     /** The adhan screen and the alarm screen keep their own look. */
     const val SCOPE_ADHAN = "adhan"
@@ -103,6 +136,57 @@ object ScreenStyle {
         (Color.blue(color) * 0.45f).toInt()
     )
 
+    /**
+     * The colours a full-screen accent can be: the app's own palette with its real names, then
+     * white and black. Every colour list in the app offers these, so they cannot disagree.
+     */
+    fun accentChoices(context: Context): List<Pair<Int, Int>> {
+        // His list, exactly: the automatic entry first, then the seven accents in the order he
+        // gave, and nothing he did not name. Read from the one palette in Ui, so the app's colour
+        // list, the occasion's colour list and this cannot disagree.
+        return com.abobakerahmed.rafiq.ui.Ui.accentPalette().map { accent ->
+            if (accent == null) {
+                com.abobakerahmed.rafiq.R.string.widget_colour_auto to
+                    com.abobakerahmed.rafiq.core.WidgetColours.ADAPTIVE_INV
+            } else {
+                com.abobakerahmed.rafiq.ui.Ui.accentLabelRes(context, accent) to
+                    com.abobakerahmed.rafiq.ui.Ui.accentThemed(context, accent)
+            }
+        }
+    }
+
+    /** The accent the automatic entry stands for: charcoal in light, silver in dark. */
+    fun automaticAccent(): Accent = Accent.NEUTRAL
+
+    /** The theme in force, read the way the rest of the app reads it. */
+    fun dark(context: Context): Boolean = com.abobakerahmed.rafiq.core.ThemeManager.isDark(
+        Prefs(context),
+        (context.resources.configuration.uiMode and
+            android.content.res.Configuration.UI_MODE_NIGHT_MASK) ==
+            android.content.res.Configuration.UI_MODE_NIGHT_YES
+    )
+
+    /** Any stored accent, including the automatic entry, as a colour the screen can paint. */
+    fun accentOf(context: Context, stored: Int): Int =
+        if (stored == com.abobakerahmed.rafiq.core.WidgetColours.ADAPTIVE_INV)
+            com.abobakerahmed.rafiq.core.WidgetColours.adaptiveInv(dark(context))
+        else accentOf(stored)
+
+    /** An occasion's colour, stored as a name, a number or the automatic entry. */
+    fun occasionColour(context: Context, stored: String): Int {
+        if (stored.isBlank()) return com.abobakerahmed.rafiq.ui.Ui.accentToken(context, Accent.GOLD)
+        if (stored == "AUTO") return com.abobakerahmed.rafiq.core.WidgetColours.adaptiveInv(dark(context))
+        stored.toIntOrNull()?.let { value -> return accentOf(context, value) }
+        val accent = runCatching { Accent.valueOf(stored) }.getOrNull() ?: Accent.GOLD
+        return com.abobakerahmed.rafiq.ui.Ui.accentToken(context, accent)
+    }
+
+    /**
+     * The stored accent as a colour. The first five numbers are the old fixed palette and still
+     * resolve to what they always did, so a screen styled before this change keeps its colour.
+     */
+    fun accentOf(stored: Int): Int = if (stored in 0..4) accentColor(stored) else stored
+
     fun accentColor(index: Int): Int = when (index) {
         1 -> 0xFFE8C89A.toInt()
         2 -> 0xFF57D3A8.toInt()
@@ -121,6 +205,8 @@ object ScreenStyle {
     // The stored keys of one scope.
     const val KEY_BACKGROUND = "background"
     const val KEY_CLEAR = "clear"
+    /** Whether the full screen opens at all for this scope. */
+    const val KEY_ENABLED = "enabled"
     const val KEY_FONT = "font"
     const val KEY_ACCENT = "accent"
     const val KEY_LAYOUT = "layout"
@@ -134,7 +220,7 @@ object ScreenStyle {
 
     fun decorate(activity: AppCompatActivity, targets: Targets, scope: String = SCOPE_ADHAN) {
         val prefs = Prefs(activity)
-        val accent = accentColor(prefs.screenInt(scope, KEY_ACCENT, 0))
+        val accent = accentOf(activity, prefs.screenInt(scope, KEY_ACCENT, 0))
         val clear = prefs.screenBool(scope, KEY_CLEAR, false)
         // The percentage is how much shows through, so a higher number is a clearer screen.
         val opacity = prefs.screenInt(scope, KEY_OPACITY, 20).coerceIn(0, 100)

@@ -1,30 +1,108 @@
 package com.abobakerahmed.rafiq.core
 
+import android.app.DownloadManager
 import android.content.Context
+import android.net.Uri
 import java.io.File
-import java.net.HttpURLConnection
-import java.net.URL
 
 /**
- * Downloads the release APK and hands it to Android's installer.
+ * Downloads the release APK in the background and hands it to Android's installer.
  *
- * Nothing here opens a browser: the file comes down inside the app, with its progress reported, and
- * the install intent is handed the file through a FileProvider. A download that fails leaves
- * nothing behind, and a retry starts from an empty file.
+ * The download runs in Android's own DownloadManager, not in an activity: it keeps going when the
+ * screen is closed or the app is swiped away, it resumes from where it stopped when the connection
+ * drops (the release host answers range requests), and the system posts its notification with the
+ * progress percentage. That is why there is no thread and no timer in here any more.
+ *
+ * The file lands in the app's own external files folder, which the FileProvider shares with the
+ * installer and nothing else.
  */
 object Updater {
 
     private const val DIR = "updates"
     private const val NAME = "rafiq-update.apk"
 
-    /** Where the update is being written; the `.part` name means it is not a complete file yet. */
-    fun target(context: Context): File = File(File(context.cacheDir, DIR).apply { mkdirs() }, NAME)
-    private fun partial(context: Context): File = File(target(context).parentFile, NAME + ".part")
+    /** Where the finished APK sits, inside the app's own external files folder. */
+    fun target(context: Context): File =
+        File(File(context.getExternalFilesDir(null) ?: context.filesDir, DIR).apply { mkdirs() }, NAME)
 
-    /** Removes anything left from an earlier attempt, so a retry never resumes a broken file. */
-    fun clear(context: Context) {
-        runCatching { partial(context).delete() }
-        runCatching { target(context).delete() }
+    /** The state of a download the manager is running, or has finished or failed. */
+    data class State(
+        val id: Long,
+        val status: Int,
+        val downloaded: Long,
+        val total: Long
+    ) {
+        val running: Boolean
+            get() = status == DownloadManager.STATUS_RUNNING || status == DownloadManager.STATUS_PENDING ||
+                status == DownloadManager.STATUS_PAUSED
+        val done: Boolean get() = status == DownloadManager.STATUS_SUCCESSFUL
+        val failed: Boolean get() = status == DownloadManager.STATUS_FAILED
+
+        /** The percentage the notification shows, from the same two numbers. */
+        val percent: Int
+            get() = when {
+                total > 0 -> ((downloaded * 100) / total).toInt().coerceIn(0, 100)
+                done -> 100
+                else -> 0
+            }
+    }
+
+    /**
+     * Starts the download in the background. Returns the manager's id for it, or null when the
+     * manager refused the request. A previous file and a previous request are dropped first, so a
+     * retry never resumes a broken file.
+     */
+    fun enqueue(context: Context, url: String, title: String): Long? {
+        val app = context.applicationContext
+        val manager = app.getSystemService(Context.DOWNLOAD_SERVICE) as? DownloadManager ?: return null
+        cancel(app)
+        runCatching { target(app).delete() }
+        val request = DownloadManager.Request(Uri.parse(url)).apply {
+            setTitle(title)
+            setDescription(app.getString(com.abobakerahmed.rafiq.R.string.update_title))
+            setMimeType("application/vnd.android.package-archive")
+            // The system's own notification, kept up with the percentage and taken away on a tap.
+            setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
+            setDestinationInExternalFilesDir(app, null, DIR + "/" + NAME)
+            setAllowedOverMetered(true)
+            setAllowedOverRoaming(false)
+        }
+        val id = runCatching { manager.enqueue(request) }.getOrNull() ?: return null
+        Prefs(app).updateDownloadId = id
+        return id
+    }
+
+    /** The id of the last download this app asked for, or -1 when there is none. */
+    fun downloadId(context: Context): Long = Prefs(context.applicationContext).updateDownloadId
+
+    /** Asks the manager what has become of that download; null when there is nothing to report. */
+    fun state(context: Context): State? {
+        val app = context.applicationContext
+        val id = downloadId(app)
+        if (id < 0) return null
+        val manager = app.getSystemService(Context.DOWNLOAD_SERVICE) as? DownloadManager ?: return null
+        val cursor = runCatching {
+            manager.query(DownloadManager.Query().setFilterById(id))
+        }.getOrNull() ?: return null
+        return cursor.use { c ->
+            if (!c.moveToFirst()) return null
+            val status = c.getInt(c.getColumnIndexOrThrow(DownloadManager.COLUMN_STATUS))
+            val soFar = c.getLong(c.getColumnIndexOrThrow(DownloadManager.COLUMN_BYTES_DOWNLOADED_SO_FAR))
+            val total = c.getLong(c.getColumnIndexOrThrow(DownloadManager.COLUMN_TOTAL_SIZE_BYTES))
+            State(id, status, soFar, if (total > 0) total else 0)
+        }
+    }
+
+    /** Removes the manager's copy of the request and the file it wrote, if any. */
+    fun cancel(context: Context) {
+        val app = context.applicationContext
+        val id = downloadId(app)
+        if (id >= 0) {
+            val manager = app.getSystemService(Context.DOWNLOAD_SERVICE) as? DownloadManager
+            runCatching { manager?.remove(id) }
+            Prefs(app).updateDownloadId = -1L
+        }
+        runCatching { target(app).delete() }
     }
 
     /** True when the app may hand an APK to the installer; Android asks for it once. */
@@ -42,65 +120,7 @@ object Updater {
             android.content.Intent(android.provider.Settings.ACTION_SECURITY_SETTINGS)
         }
 
-    /**
-     * Downloads [url] to the cache, reporting bytes as they land. [onDone] gets the finished file,
-     * or null when the download failed — in which case no partial file is left on disk.
-     */
-    fun download(
-        context: Context,
-        url: String,
-        onProgress: (Long, Long) -> Unit,
-        onDone: (File?) -> Unit
-    ) {
-        val app = context.applicationContext
-        clear(app)
-        val thread = Thread {
-            var connection: HttpURLConnection? = null
-            val part = partial(app)
-            var ok = false
-            try {
-                connection = (URL(url).openConnection() as HttpURLConnection).apply {
-                    instanceFollowRedirects = true
-                    connectTimeout = 15000
-                    readTimeout = 20000
-                    setRequestProperty("User-Agent", "Rafiq/" + com.abobakerahmed.rafiq.BuildConfig.VERSION_NAME)
-                }
-                val status = connection.responseCode
-                if (status !in 200..299) throw java.io.IOException("HTTP " + status)
-                val total = connection.contentLengthLong
-                connection.inputStream.use { input ->
-                    part.outputStream().use { output ->
-                        val buffer = ByteArray(64 * 1024)
-                        var sent = 0L
-                        while (true) {
-                            val read = input.read(buffer)
-                            if (read <= 0) break
-                            output.write(buffer, 0, read)
-                            sent += read
-                            onProgress(sent, total)
-                        }
-                        output.flush()
-                    }
-                }
-                // A truncated answer is a failed download, not an installable file.
-                if (total > 0 && part.length() != total) throw java.io.IOException("short file")
-                val done = target(app)
-                if (done.exists()) done.delete()
-                ok = part.renameTo(done) && done.length() > 0
-                if (!ok) throw java.io.IOException("rename failed")
-            } catch (t: Throwable) {
-                ok = false
-            } finally {
-                runCatching { connection?.disconnect() }
-                if (!ok) clear(app)
-            }
-            onDone(if (ok) target(app) else null)
-        }
-        thread.isDaemon = true
-        thread.start()
-    }
-
-    /** Hands the file to Android's installer through a content uri, never a file path. */
+    /** Hands the downloaded file to Android's installer through a content uri, never a path. */
     fun install(context: Context, file: File): Boolean {
         val uri = runCatching {
             androidx.core.content.FileProvider.getUriForFile(

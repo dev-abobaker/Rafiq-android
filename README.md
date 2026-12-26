@@ -1,76 +1,249 @@
-# رفيق — Rafiq
+<div align="center">
 
-Rafiq is an Android app for prayer times, the adhan, adhkar, a Quran mushaf page, the qibla and
-reminders. It is free, and it is free software: anyone may use it, study it, change it and share
-it under the licence below.
+# Rafiq
 
-- Package: `abobaker.rafiq.premium`
-- Minimum Android: 5.0 (API 21); built against API 37
-- Language: Kotlin, no third-party runtime libraries beyond AndroidX and Material Components
-- Prayer times are computed on the phone; the app works offline
-- Version: 1.0.0 is the first public release; the scheme from here is 1.0.1, 1.1.0 and so on
+**Your companion for prayer, the Quran, and daily remembrance.**
+
+An offline-first Android app for prayer times, adhan, adhkar, the Quran, qibla direction, and reminders.
+
+</div>
+
+---
+
+## Overview
+
+Rafiq is a free and open-source Android application. Anyone may use, study, modify, and share it under the licence stated below.
+
+Prayer times are calculated directly on the device. Core prayer-time functionality works offline.
+
+| Project Detail | Value |
+|---|---|
+| Package Name | `abobaker.rafiq.premium` |
+| Current Version | `2.0.0` |
+| Minimum Android | Android 5.0 (API 21) |
+| Compile SDK | API 37 |
+| Programming Language | Kotlin |
+| Runtime Dependencies | AndroidX and Material Components |
+| Prayer Time Calculation | On-device, offline |
+
+**Release History**
+
+- **Version 2.0.0:** The second public release. The first public release was 1.0.0.
+
+---
+
+## Contents
+
+- [Building](#building)
+- [Release Signing](#release-signing)
+- [Files Intentionally Excluded](#files-intentionally-excluded)
+- [Included Content and Licences](#included-content-and-licences)
+- [Update Mechanism](#update-mechanism)
+- [Release Tag Convention](#release-tag-convention)
+- [Licence](#licence)
+
+---
 
 ## Building
 
-You need JDK 17 and an Android SDK with platform 37 installed.
+### Requirements
 
-```
+- JDK 17
+- Android SDK with Android platform 37 installed
+
+### Build a Release APK
+
+Run the following command from the project root:
+
+```bash
 ./gradlew assembleRelease
 ```
 
-The release build is signed when a `keystore.properties` sits in the project root with your own
-keystore:
+### Release Signing
 
-```
+To sign the release build, create a `keystore.properties` file in the project root and configure your own keystore:
+
+```properties
 storeFile=/path/to/your.jks
-storePassword=...
-keyAlias=your_alias
-keyPassword=...
+storePassword=YOUR_STORE_PASSWORD
+keyAlias=YOUR_KEY_ALIAS
+keyPassword=YOUR_KEY_PASSWORD
 ```
 
-Without that file the build produces an unsigned APK. No keystore, no key and no password is part
-of this source, and none ever will be.
+If `keystore.properties` is absent, the build produces an **unsigned APK**.
 
-## What is not in this source tree
+> **Security Note**
+>
+> This repository does not contain a keystore, signing key, or password. Never commit your personal keystore or signing credentials to source control.
 
-Four kinds of file are deliberately left out, because their terms do not let me publish them:
+---
 
-- **The adhan and adhkar recordings** (`app/src/main/res/raw`). They were made by the reciters and
-  publishers named in the app and are used here for personal listening only. Add your own files
-  under the same names, or remove the references, before you build.
-- **The Uthmanic Hafs mushaf font** (`app/src/main/res/font/uthmanic_hafs.ttf`), which comes from
-  the King Fahd Glorious Quran Printing Complex and carries its own terms. Obtain it from KFGQPC
-  yourself if your use allows it.
-- **The Madani mushaf page layout** (`app/src/main/assets/mushaf`), 604 page files from the same
-  Complex, held for personal use.
-- **The tafsir text** (`app/src/main/assets/tafsir`): Al-Muyassar from the King Fahd Complex and
-  As-Saadi. Both are personal-use copies, not for redistribution.
+## Files Intentionally Excluded
 
-With those four left out the app builds and runs, but the printed mushaf page and the tafsir
-screens have no data until you add your own copies.
+Some assets are deliberately excluded from this source tree because their respective terms do not permit redistribution.
 
-## What is included, and under what licence
+<details>
+<summary><strong>🔊 Adhan and Adhkar Recordings</strong></summary>
 
-- The code: GNU GPL v3, see `LICENSE`.
-- **Quran text and its surah, juz and page lists** (`app/src/main/assets/quran_*.tsv`): the Tanzil
-  Project, CC BY 3.0, verbatim and unmodified.
-- **City names** (`app/src/main/assets/cities.tsv`): GeoNames, CC BY 4.0.
-- **Fonts** in `app/src/main/res/font`: Amiri, Amiri Quran and Readex Pro, all under the SIL Open
-  Font Licence 1.1; the Amiri licence text ships in `app/src/main/assets/amiri_ofl.txt`.
-- The launcher icon, the widget previews and the app's own tone are made for this project.
+**Expected location:** `app/src/main/res/raw`
 
-## Update check
+The recordings were made by the reciters and publishers identified in the app and are used for personal listening only.
 
-`core/Updates.kt` asks GitHub for the newest release of this repository. It installs nothing: when
-a newer version exists the app offers the release page and the user opens it. Point it at another
-repository by changing `REPO` and `RELEASES_API` together.
+Before building, either:
+
+- Add your own appropriately licensed audio files using the expected resource names.
+- Remove the corresponding resource references from the project.
+
+</details>
+
+<details>
+<summary><strong>📖 Uthmanic Hafs Mushaf Font</strong></summary>
+
+**Expected location:** `app/src/main/res/font/uthmanic_hafs.ttf`
+
+This font comes from the King Fahd Glorious Quran Printing Complex (KFGQPC) and is subject to its own terms.
+
+Obtain the font directly from KFGQPC and use it only if your intended use is permitted by those terms.
+
+</details>
+
+<details>
+<summary><strong>📄 Madani Mushaf Page Layout</strong></summary>
+
+**Expected location:** `app/src/main/assets/mushaf`
+
+The 604 page files originate from the King Fahd Glorious Quran Printing Complex and are retained for personal use. They are not included in this repository.
+
+</details>
+
+<details>
+<summary><strong>📚 Tafsir Texts</strong></summary>
+
+**Expected location:** `app/src/main/assets/tafsir`
+
+The excluded texts are:
+
+- Al-Muyassar, from the King Fahd Glorious Quran Printing Complex.
+- Tafsir As-Saadi.
+
+The copies used by the project are for personal use and are not included for redistribution.
+
+</details>
+
+### Building Without the Excluded Assets
+
+The application can still be built and run without these four asset groups. However:
+
+- The printed Mushaf page will not have its page data.
+- The tafsir screens will not have their text data.
+
+You must provide your own copies where your intended use and the applicable terms permit.
+
+---
+
+## Included Content and Licences
+
+The following material is included in the repository and remains subject to its stated licence.
+
+| Material | Repository Path | Licence / Terms |
+|---|---|---|
+| Application source code | `LICENSE` | GNU General Public License v3.0 |
+| Quran text and surah, juz, and page indexes | `app/src/main/assets/quran_*.tsv` | Tanzil Project — CC BY 3.0 |
+| City names | `app/src/main/assets/cities.tsv` | GeoNames — CC BY 4.0 |
+| Readex Pro font | `app/src/main/res/font/readex_pro.ttf` | SIL Open Font Licence 1.1, stated in the font file's own metadata |
+| Launcher icon and widget previews | `app/src/main/res` | Created for this project |
+
+The alert tone the app ships (`rafiq_tone`) is Android's own default timer tone, a sound that comes with the operating system and was not made for this project. No audio files are included in this repository; the adhan and adhkar recordings are excluded, as described above.
+
+### Quran Text Attribution
+
+The Quran text and its associated surah, juz, and page lists are sourced from the Tanzil Project. They are reproduced verbatim and without modification under CC BY 3.0.
+
+---
+
+## Update Mechanism
+
+The update checker is implemented in:
+
+```text
+core/Updates.kt
+```
+
+It queries GitHub for the latest release of the configured repository.
+
+The updater does **not** install anything automatically.
+
+When a newer release is available:
+
+1. The app downloads the release asset.
+2. The downloaded APK is handed to Android's package installer.
+3. The user chooses whether to proceed with installation.
+
+### Configure Another Repository
+
+To point the update checker at a different repository, change both constants together:
+
+- `REPO`
+- `RELEASES_API`
+
+Keep them aligned with the same GitHub repository.
+
+---
+
+## Release Tag Convention
+
+Release tags carry both the application version and the build number.
+
+| Tag | Version | Build |
+|---|---|---|
+| `v2.0.0-2` | `2.0.0` | `2` |
+| `v2.0.0` | `2.0.0` | `0` |
+
+A tag without a hyphen is interpreted as build `0`.
+
+### How Update Comparison Works
+
+The installed version and build pair are read from Android at runtime for this package. The app therefore compares releases against the version actually installed on the device.
+
+A release is considered an update only when:
+
+- Its version is **strictly higher** than the installed version; or
+- Its version is the same and its build number is **strictly higher**.
+
+An equal or lower version/build pair is not offered as an update.
+
+### APK Asset Naming
+
+The updater selects the **first release asset** whose filename starts with:
+
+```text
+Rafiq-
+```
+
+Name the uploaded APK accordingly, for example:
+
+```text
+Rafiq-2.0.0.apk
+```
+
+> **Important:** Include the build number in every release tag. Otherwise, a rebuild of the same application version will not be offered as an update.
+
+---
 
 ## Licence
 
-Rafiq is free software under the GNU General Public License, version 3. The full text is in
-`LICENSE`.
+Rafiq is free software licensed under the **GNU General Public License, version 3 (GPL-3.0)**.
 
-In one line, for a fork: if you change this code and distribute the result, you have to publish
-your changed source under the same licence.
+The complete licence text is available in [`LICENSE`](LICENSE).
 
-Copyright (C) 2026 Abobaker Ahmed
+In short: if you modify this code and distribute your modified version, you must make the corresponding source code available under the same licence.
+
+---
+
+<div align="center">
+
+**Rafiq**
+
+Copyright © 2026 Abobaker Ahmed
+
+</div>

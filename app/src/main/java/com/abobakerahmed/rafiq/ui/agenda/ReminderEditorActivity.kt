@@ -1,6 +1,5 @@
 package com.abobakerahmed.rafiq.ui.agenda
 
-import android.app.TimePickerDialog
 import android.content.Context
 import android.content.Intent
 import android.os.Bundle
@@ -219,7 +218,7 @@ class ReminderEditorActivity : BaseActivity() {
         gravity = Gravity.CENTER
         setPadding(Ui.dp(ctx, 12f), Ui.dp(ctx, 7f), Ui.dp(ctx, 12f), Ui.dp(ctx, 7f))
         setTextColor(if (selected) Ui.primary(ctx) else Ui.onSurfaceVariant(ctx))
-        background = Ui.rounded(Ui.surfaceHigh(ctx), 16f, ctx).apply {
+        background = Ui.rounded(Ui.chipSurface(ctx), 16f, ctx).apply {
             if (selected) setStroke(Ui.dp(ctx, 1.2f), Ui.primary(ctx))
         }
         layoutParams = LinearLayout.LayoutParams(
@@ -243,7 +242,6 @@ class ReminderEditorActivity : BaseActivity() {
         container.removeAllViews()
         container.addView(nameCard())
         container.addView(whenCard())
-        container.addView(repeatCard())
         container.addView(soundCard())
     }
 
@@ -265,7 +263,7 @@ class ReminderEditorActivity : BaseActivity() {
         val trailing = ArrayList<View>()
         trailing.add(com.abobakerahmed.rafiq.ui.Headers.control(ctx, R.drawable.ic_play) { previewTone() })
         if (existing != null) {
-            trailing.add(com.abobakerahmed.rafiq.ui.Headers.control(ctx, R.drawable.ic_trash) { confirmDelete() })
+            trailing.add(com.abobakerahmed.rafiq.ui.Headers.control(ctx, R.drawable.ic_delete) { confirmDelete() })
         }
         return com.abobakerahmed.rafiq.ui.Headers.build(
             ctx,
@@ -316,10 +314,17 @@ class ReminderEditorActivity : BaseActivity() {
         return card
     }
 
+    /**
+     * The repeat and the kind in one card, the repeat first, the same order the occasion screen
+     * uses: how often it comes back, then what it is, then what that choice needs.
+     */
     private fun whenCard(): MaterialCardView {
         val ctx = this
         val (card, inner) = card()
-        inner.addView(title(getString(R.string.reminder_kind)))
+        repeatInto(inner)
+        inner.addView(title(getString(R.string.reminder_kind)).apply {
+            setPadding(0, Ui.dp(ctx, 12f), 0, Ui.dp(ctx, 4f))
+        })
         inner.addView(
             chipRow(
                 listOf(
@@ -338,12 +343,10 @@ class ReminderEditorActivity : BaseActivity() {
                 )
             )
         )
-        inner.addView(divider())
         if (kind == Reminders.KIND_TIME) {
             inner.addView(row(getString(R.string.reminder_time), TimeFmt.clock(hour * 60 + minute)) { pickTime() })
         } else {
             inner.addView(row(getString(R.string.reminder_pick_prayer), targetLabel(prayer)) { pickPrayer() })
-            inner.addView(divider())
             inner.addView(
                 row(
                     getString(R.string.reminder_offset),
@@ -354,9 +357,8 @@ class ReminderEditorActivity : BaseActivity() {
         return card
     }
 
-    private fun repeatCard(): MaterialCardView {
+    private fun repeatInto(inner: LinearLayout) {
         val ctx = this
-        val (card, inner) = card()
         inner.addView(title(getString(R.string.reminder_repeat)))
         val custom = customDays
         inner.addView(
@@ -369,11 +371,6 @@ class ReminderEditorActivity : BaseActivity() {
                     },
                     chip(getString(R.string.repeat_daily), days == 0x7F && !customDays) {
                         days = 0x7F
-                        customDays = false
-                        render()
-                    },
-                    chip(getString(R.string.repeat_workdays), days == 0x1F && !customDays) {
-                        days = 0x1F
                         customDays = false
                         render()
                     },
@@ -391,20 +388,26 @@ class ReminderEditorActivity : BaseActivity() {
                 setPadding(0, Ui.dp(ctx, 10f), 0, 0)
             }
             for (i in 0..6) {
-                val bit = (i + 6) % 7
+                // Saturday first, as every week in the app is drawn. The bit is still Monday-based.
+                val bit = (i + 5) % 7
                 val on = days and (1 shl bit) != 0
                 row.addView(TextView(ctx).apply {
-                    text = Dates.weekdayTiny(bit)
-                    textSize = 10f
+                    // The full name, not an abbreviation: he wants السبت الأحد الاثنين on one line,
+                    // so the padding comes down and the text shrinks to fit rather than being cut.
+                    text = Dates.weekdayShort(bit)
+                    setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 9.5f)
+                    maxLines = 1
+                    isSingleLine = true
+                    includeFontPadding = false
                     gravity = Gravity.CENTER
                     typeface = com.abobakerahmed.rafiq.ui.Fonts.bold(ctx)
                     setTextColor(if (on) Ui.primary(ctx) else Ui.onSurfaceVariant(ctx))
-                    background = Ui.rounded(Ui.surfaceHigh(ctx), 12f, ctx).apply {
+                    background = Ui.rounded(Ui.chipSurface(ctx), 12f, ctx).apply {
                         if (on) setStroke(Ui.dp(ctx, 1.2f), Ui.primary(ctx))
                     }
-                    setPadding(Ui.dp(ctx, 6f), Ui.dp(ctx, 8f), Ui.dp(ctx, 6f), Ui.dp(ctx, 8f))
+                    setPadding(Ui.dp(ctx, 1f), Ui.dp(ctx, 8f), Ui.dp(ctx, 1f), Ui.dp(ctx, 8f))
                     layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
-                        marginEnd = Ui.dp(ctx, 4f)
+                        marginEnd = Ui.dp(ctx, 2f)
                     }
                     setOnClickListener {
                         days = if (on) days and (1 shl bit).inv() else days or (1 shl bit)
@@ -415,7 +418,6 @@ class ReminderEditorActivity : BaseActivity() {
             }
             inner.addView(row)
         }
-        return card
     }
 
     private fun soundCard(): MaterialCardView {
@@ -423,14 +425,12 @@ class ReminderEditorActivity : BaseActivity() {
         val (card, inner) = card()
         inner.addView(title(getString(R.string.reminder_tone)))
         inner.addView(row(getString(R.string.reminder_tone_pick), SoundStore.label(ctx, toneId())) { pickTone() })
-        inner.addView(divider())
         inner.addView(
             row(
                 getString(R.string.reminder_snooze_len),
                 getString(R.string.reminder_minutes, TimeFmt.digits(snooze.toString()))
             ) { pickSnooze() }
         )
-        inner.addView(divider())
         inner.addView(row(getString(R.string.reminder_volume_keys), volumeLabel()) { pickVolume() })
         return card
     }
@@ -445,7 +445,7 @@ class ReminderEditorActivity : BaseActivity() {
             gravity = Gravity.CENTER
             typeface = com.abobakerahmed.rafiq.ui.Fonts.bold(ctx)
             setTextColor(Ui.primary(ctx))
-            background = Ui.rounded(Ui.surfaceHigh(ctx), 18f, ctx).apply {
+            background = Ui.rounded(Ui.chipSurface(ctx), 18f, ctx).apply {
                 setStroke(Ui.dp(ctx, 1.2f), Ui.primary(ctx))
             }
             setPadding(Ui.dp(ctx, 14f), Ui.dp(ctx, 9f), Ui.dp(ctx, 14f), Ui.dp(ctx, 9f))
@@ -459,6 +459,7 @@ class ReminderEditorActivity : BaseActivity() {
 
     /** Plays the reminder's tone once, so the preview is the real sound. */
     private fun previewTone() {
+        com.abobakerahmed.rafiq.core.PreviewAudio.releaseAdopted()
         runCatching { preview?.release() }
         val uri = SoundStore.uri(this, SoundStore.safeId(this, toneId())) ?: return
         preview = runCatching {
@@ -472,9 +473,18 @@ class ReminderEditorActivity : BaseActivity() {
                 start()
             }
         }.getOrNull()
+        // The shared layer takes this sound over, so the volume keys and «إيقاف» reach it while it
+        // plays: without this a key press did nothing in the editors' previews.
+        if (preview != null) {
+            com.abobakerahmed.rafiq.core.PreviewAudio.adopt(this) {
+                runCatching { preview?.release() }
+                preview = null
+            }
+        }
     }
 
     override fun onDestroy() {
+        com.abobakerahmed.rafiq.core.PreviewAudio.releaseAdopted()
         runCatching { preview?.release() }
         preview = null
         super.onDestroy()
@@ -484,10 +494,10 @@ class ReminderEditorActivity : BaseActivity() {
         val ctx = this
         return MaterialButton(ctx).apply {
             setText(R.string.reminder_save)
-            backgroundTintList = android.content.res.ColorStateList.valueOf(Ui.surfaceHigh(ctx))
-            setTextColor(Ui.primary(ctx))
-            strokeWidth = Ui.dp(ctx, 1.2f)
-            strokeColor = android.content.res.ColorStateList.valueOf(Ui.primary(ctx))
+            // The accent fill, with the ink that reads on it.
+            backgroundTintList = android.content.res.ColorStateList.valueOf(Ui.primary(ctx))
+            setTextColor(Ui.onAccent(ctx))
+            strokeWidth = 0
             cornerRadius = Ui.dp(ctx, 24f)
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, Ui.dp(ctx, 50f)
@@ -499,42 +509,27 @@ class ReminderEditorActivity : BaseActivity() {
     // ---------- pickers ----------
 
     private fun pickTime() {
-        TimePickerDialog(this, { _, h, m ->
+        com.abobakerahmed.rafiq.ui.Dialogs.timePicker(this, hour, minute, prefs.timeFormat24) { h, m ->
             hour = h
             minute = m
             render()
-        }, hour, minute, prefs.timeFormat24).show()
+        }
     }
 
+    /** The app's one prayer picker, with the last third this screen also offers. */
     private fun pickPrayer() {
-        val targets = listOf(
-            Prayer.FAJR.name, Prayer.SUNRISE.name, Prayer.DHUHR.name,
-            Prayer.ASR.name, Prayer.MAGHRIB.name, Prayer.ISHA.name, Reminders.LAST_THIRD
-        )
-        val names = targets.map { targetLabel(it) }.toTypedArray()
-        MaterialAlertDialogBuilder(this)
-            .setTitle(R.string.reminder_pick_prayer)
-            .setSingleChoiceItems(names, targets.indexOf(prayer).coerceAtLeast(0)) { dialog, which ->
-                prayer = targets[which]
-                dialog.dismiss()
-                render()
-            }
-            .setNegativeButton(R.string.cancel, null)
-            .show()
+        com.abobakerahmed.rafiq.ui.PrayerPick.show(this, R.string.reminder_pick_prayer, prayer) { picked ->
+            prayer = picked
+            render()
+        }
     }
 
+    /** The one minutes dialog, with the custom entry. */
     private fun pickOffset() {
-        val values = listOf(5, 10, 15, 20, 30, 45, 60, 90, 120)
-        val labels = values.map { getString(R.string.reminder_minutes, TimeFmt.digits(it.toString())) }.toTypedArray()
-        MaterialAlertDialogBuilder(this)
-            .setTitle(R.string.reminder_offset)
-            .setSingleChoiceItems(labels, values.indexOf(offset).coerceAtLeast(0)) { dialog, which ->
-                offset = values[which]
-                dialog.dismiss()
-                render()
-            }
-            .setNegativeButton(R.string.cancel, null)
-            .show()
+        com.abobakerahmed.rafiq.ui.Choices.pickMinutes(this, R.string.reminder_offset, offset) { minutes ->
+            offset = minutes
+            render()
+        }
     }
 
     private fun pickTone() {
@@ -546,7 +541,7 @@ class ReminderEditorActivity : BaseActivity() {
             ).toTypedArray()
         val current = options.indexOfFirst { it.id == toneId() }
         val selected = if (current >= 0) current + 2 else 0
-        MaterialAlertDialogBuilder(this)
+        com.abobakerahmed.rafiq.ui.Dialogs.builder(this)
             .setTitle(R.string.reminder_tone_pick)
             .setSingleChoiceItems(labels, selected) { dialog, which ->
                 dialog.dismiss()
@@ -580,7 +575,7 @@ class ReminderEditorActivity : BaseActivity() {
     private fun pickSnooze() {
         val values = listOf(5, 10, 15, 20, 30)
         val labels = values.map { getString(R.string.reminder_minutes, TimeFmt.digits(it.toString())) }.toTypedArray()
-        MaterialAlertDialogBuilder(this)
+        com.abobakerahmed.rafiq.ui.Dialogs.builder(this)
             .setTitle(R.string.reminder_snooze_len)
             .setSingleChoiceItems(labels, values.indexOf(snooze).coerceAtLeast(0)) { dialog, which ->
                 snooze = values[which]
@@ -592,16 +587,13 @@ class ReminderEditorActivity : BaseActivity() {
     }
 
     private fun pickVolume() {
-        val labels = arrayOf(
-            getString(R.string.volume_nothing),
-            getString(R.string.volume_mute),
-            getString(R.string.volume_snooze),
-            getString(R.string.volume_stop)
-        )
-        MaterialAlertDialogBuilder(this)
+        // The four he named, in his order, from the one list the settings page also offers.
+        val values = com.abobakerahmed.rafiq.ui.Choices.VOLUME_ACTIONS
+        val labels = com.abobakerahmed.rafiq.ui.Choices.volumeLabels(this)
+        com.abobakerahmed.rafiq.ui.Dialogs.builder(this)
             .setTitle(R.string.reminder_volume_keys)
-            .setSingleChoiceItems(labels, volume.coerceIn(0, 3)) { dialog, which ->
-                volume = which
+            .setSingleChoiceItems(labels, values.indexOf(volume).coerceAtLeast(0)) { dialog, which ->
+                volume = values[which]
                 dialog.dismiss()
                 render()
             }
@@ -609,20 +601,15 @@ class ReminderEditorActivity : BaseActivity() {
             .show()
     }
 
-    private fun volumeLabel(): String = getString(
-        when (volume) {
-            Reminders.VOLUME_MUTE -> R.string.volume_mute
-            Reminders.VOLUME_SNOOZE -> R.string.volume_snooze
-            Reminders.VOLUME_STOP -> R.string.volume_stop
-            else -> R.string.volume_nothing
-        }
-    )
+    private fun volumeLabel(): String = com.abobakerahmed.rafiq.ui.Choices.volumeLabel(this, volume)
 
-    private fun targetLabel(name: String): String = if (name == Reminders.LAST_THIRD) {
-        getString(R.string.last_third)
-    } else {
-        Prayer.entries.firstOrNull { it.name == name }?.let { getString(it.label) }
-            ?: getString(R.string.prayer_fajr)
+    private fun targetLabel(name: String): String = when {
+        name == Reminders.LAST_THIRD -> getString(R.string.last_third)
+        name == Reminders.MIDNIGHT -> getString(R.string.midnight)
+        name == Reminders.DUHA -> getString(R.string.alert_target_duha)
+        name.equals(Reminders.ALL, true) -> getString(R.string.alert_target_all)
+        else -> Prayer.entries.firstOrNull { it.name.equals(name, true) }
+            ?.let { getString(it.label) } ?: getString(R.string.prayer_fajr)
     }
 
     private fun toneId(): String = tone.ifBlank { prefs.soundGeneral }
@@ -664,7 +651,7 @@ class ReminderEditorActivity : BaseActivity() {
 
     private fun confirmDelete() {
         val reminder = existing ?: return
-        MaterialAlertDialogBuilder(this)
+        com.abobakerahmed.rafiq.ui.Dialogs.builder(this)
             .setTitle(R.string.reminder_delete_confirm)
             .setPositiveButton(R.string.reminder_delete) { _, _ ->
                 Reminders.remove(prefs, reminder.id)

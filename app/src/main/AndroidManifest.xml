@@ -9,6 +9,9 @@
     <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION"/>
     <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION"/>
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>
+    <!-- Silent at prayer: without this the app cannot change the ringer, and it does not appear in
+         the Do Not Disturb access list. -->
+    <uses-permission android:name="android.permission.ACCESS_NOTIFICATION_POLICY"/>
     <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM"/>
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED"/>
     <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
@@ -40,10 +43,37 @@
             android:name=".ui.tafsir.TafsirActivity"
             android:exported="false" />
         <activity
+            android:name=".ui.settings.LicenceActivity"
+            android:exported="false" />
+        <activity
+            android:name=".ui.settings.CrashActivity"
+            android:exported="false" />
+        <activity
             android:name=".ui.location.LocationActivity"
             android:exported="false" />
         <activity
+            android:name=".ui.location.PrayerCalcActivity"
+            android:exported="false" />
+        <activity
             android:name=".ui.agenda.ReminderEditorActivity"
+            android:exported="false"
+            android:windowSoftInputMode="adjustResize" />
+        <receiver
+            android:name=".core.ExtraAlertReceiver"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="com.abobakerahmed.rafiq.EXTRA_ALERT" />
+            </intent-filter>
+        </receiver>
+        <receiver
+            android:name=".core.OccasionReceiver"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="com.abobakerahmed.rafiq.OCCASION_ALARM" />
+            </intent-filter>
+        </receiver>
+        <activity
+            android:name=".ui.calendar.OccasionEditorActivity"
             android:exported="false"
             android:windowSoftInputMode="adjustResize" />
         <activity
@@ -57,13 +87,170 @@
             android:theme="@style/Theme.Rafiq.Adhan" />
         <activity
             android:name=".ui.SplashActivity"
+            android:exported="false"
+            android:theme="@style/Theme.Rafiq" />
+        <!--
+          One launcher entry at a time, and it is the icon he chose. Each variant is an alias of the
+          same splash activity with its own icon, and exactly one is enabled: the app switches them
+          with PackageManager, so the launcher keeps a single working entry and never a duplicate.
+        -->
+        <activity-alias
+            android:name="abobaker.rafiq.premium.IconDefault"
+            android:targetActivity=".ui.SplashActivity"
             android:exported="true"
-            android:theme="@style/Theme.Rafiq">
+            android:icon="@mipmap/ic_launcher"
+            android:roundIcon="@mipmap/ic_launcher_round"
+            android:label="@string/app_name"
+            android:enabled="false">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN"/>
                 <category android:name="android.intent.category.LAUNCHER"/>
             </intent-filter>
-        </activity>
+        </activity-alias>
+        <activity-alias
+            android:name="abobaker.rafiq.premium.IconGoldOnCharcoal"
+            android:targetActivity=".ui.SplashActivity"
+            android:exported="true"
+            android:icon="@mipmap/ic_launcher_gold_on_charcoal"
+            android:label="@string/app_name"
+            android:enabled="false">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN"/>
+                <category android:name="android.intent.category.LAUNCHER"/>
+            </intent-filter>
+        </activity-alias>
+        <activity-alias
+            android:name="abobaker.rafiq.premium.IconCharcoalOnGold"
+            android:targetActivity=".ui.SplashActivity"
+            android:exported="true"
+            android:icon="@mipmap/ic_launcher_charcoal_on_gold"
+            android:label="@string/app_name"
+            android:enabled="true">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN"/>
+                <category android:name="android.intent.category.LAUNCHER"/>
+            </intent-filter>
+        </activity-alias>
+        <activity-alias
+            android:name="abobaker.rafiq.premium.IconCharcoalOnSilver"
+            android:targetActivity=".ui.SplashActivity"
+            android:exported="true"
+            android:icon="@mipmap/ic_launcher_charcoal_on_silver"
+            android:label="@string/app_name"
+            android:enabled="false">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN"/>
+                <category android:name="android.intent.category.LAUNCHER"/>
+            </intent-filter>
+        </activity-alias>
+        <activity-alias
+            android:name="abobaker.rafiq.premium.IconSilverOnCharcoal"
+            android:targetActivity=".ui.SplashActivity"
+            android:exported="true"
+            android:icon="@mipmap/ic_launcher_silver_on_charcoal"
+            android:label="@string/app_name"
+            android:enabled="false">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN"/>
+                <category android:name="android.intent.category.LAUNCHER"/>
+            </intent-filter>
+        </activity-alias>
+        <activity-alias
+            android:name="abobaker.rafiq.premium.IconGreenGold"
+            android:targetActivity=".ui.SplashActivity"
+            android:exported="true"
+            android:icon="@mipmap/ic_launcher_green_gold"
+            android:label="@string/app_name"
+            android:enabled="false">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN"/>
+                <category android:name="android.intent.category.LAUNCHER"/>
+            </intent-filter>
+        </activity-alias>
+        <activity-alias
+            android:name="abobaker.rafiq.premium.IconGoldWhite"
+            android:targetActivity=".ui.SplashActivity"
+            android:exported="true"
+            android:icon="@mipmap/ic_launcher_gold_white"
+            android:label="@string/app_name"
+            android:enabled="false">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN"/>
+                <category android:name="android.intent.category.LAUNCHER"/>
+            </intent-filter>
+        </activity-alias>
+        <activity-alias
+            android:name="abobaker.rafiq.premium.IconRoyalSilver"
+            android:targetActivity=".ui.SplashActivity"
+            android:exported="true"
+            android:icon="@mipmap/ic_launcher_royal_silver"
+            android:label="@string/app_name"
+            android:enabled="false">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN"/>
+                <category android:name="android.intent.category.LAUNCHER"/>
+            </intent-filter>
+        </activity-alias>
+        <activity-alias
+            android:name="abobaker.rafiq.premium.IconBurgundyGold"
+            android:targetActivity=".ui.SplashActivity"
+            android:exported="true"
+            android:icon="@mipmap/ic_launcher_burgundy_gold"
+            android:label="@string/app_name"
+            android:enabled="false">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN"/>
+                <category android:name="android.intent.category.LAUNCHER"/>
+            </intent-filter>
+        </activity-alias>
+        <activity-alias
+            android:name="abobaker.rafiq.premium.IconTealGold"
+            android:targetActivity=".ui.SplashActivity"
+            android:exported="true"
+            android:icon="@mipmap/ic_launcher_teal_gold"
+            android:label="@string/app_name"
+            android:enabled="false">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN"/>
+                <category android:name="android.intent.category.LAUNCHER"/>
+            </intent-filter>
+        </activity-alias>
+        <activity-alias
+            android:name="abobaker.rafiq.premium.IconWarmBrownBeige"
+            android:targetActivity=".ui.SplashActivity"
+            android:exported="true"
+            android:icon="@mipmap/ic_launcher_warmbrown_beige"
+            android:label="@string/app_name"
+            android:enabled="false">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN"/>
+                <category android:name="android.intent.category.LAUNCHER"/>
+            </intent-filter>
+        </activity-alias>
+        <activity-alias
+            android:name="abobaker.rafiq.premium.IconLantern"
+            android:targetActivity=".ui.SplashActivity"
+            android:exported="true"
+            android:icon="@mipmap/ic_launcher_lantern"
+            android:label="@string/app_name"
+            android:enabled="false">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN"/>
+                <category android:name="android.intent.category.LAUNCHER"/>
+            </intent-filter>
+        </activity-alias>
+        <activity-alias
+            android:name="abobaker.rafiq.premium.IconMono"
+            android:targetActivity=".ui.SplashActivity"
+            android:exported="true"
+            android:icon="@mipmap/ic_launcher_mono"
+            android:label="@string/app_name"
+            android:enabled="false">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN"/>
+                <category android:name="android.intent.category.LAUNCHER"/>
+            </intent-filter>
+        </activity-alias>
         <activity
             android:name=".ui.MainActivity"
             android:exported="false"
@@ -104,6 +291,18 @@
             </intent-filter>
         </receiver>
 
+        <receiver
+            android:name=".core.IconReceiver"
+            android:exported="false" />
+
+        <!-- The end of the silence at prayer: the ringer goes back to what it was. -->
+        <receiver
+            android:name=".core.SilentEndReceiver"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="com.abobakerahmed.rafiq.SILENT_END"/>
+            </intent-filter>
+        </receiver>
         <receiver
             android:name=".core.BootReceiver"
             android:enabled="true"
@@ -150,41 +349,24 @@
                 <action android:name="com.abobakerahmed.rafiq.SALAWAT"/>
             </intent-filter>
         </receiver>
-            <receiver
-            android:name=".core.RafiqWidgetWide"
-            android:label="@string/widget_wide_label"
+            
+            
+        <receiver
+            android:name=".core.RafiqWidgetRow"
+            android:label="@string/widget_row_label"
             android:enabled="true"
             android:exported="true">
             <intent-filter>
                 <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+                <action android:name="android.intent.action.TIME_SET" />
+                <action android:name="android.intent.action.TIMEZONE_CHANGED" />
+                <action android:name="android.intent.action.DATE_CHANGED" />
+                <action android:name="android.intent.action.LOCALE_CHANGED" />
+                <action android:name="com.abobakerahmed.rafiq.WIDGET_ROW_TICK" />
             </intent-filter>
             <meta-data
                 android:name="android.appwidget.provider"
-                android:resource="@xml/rafiq_widget_wide_info" />
-        </receiver>
-            <receiver
-            android:name=".core.RafiqWidgetRing"
-            android:label="@string/widget_ring_label"
-            android:enabled="true"
-            android:exported="true">
-            <intent-filter>
-                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
-            </intent-filter>
-            <meta-data
-                android:name="android.appwidget.provider"
-                android:resource="@xml/rafiq_widget_ring_info" />
-        </receiver>
-            <receiver
-            android:name=".core.RafiqWidgetLines"
-            android:label="@string/widget_lines_label"
-            android:enabled="true"
-            android:exported="true">
-            <intent-filter>
-                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
-            </intent-filter>
-            <meta-data
-                android:name="android.appwidget.provider"
-                android:resource="@xml/rafiq_widget_lines_info" />
+                android:resource="@xml/rafiq_widget_row_info" />
         </receiver>
     </application>
 </manifest>

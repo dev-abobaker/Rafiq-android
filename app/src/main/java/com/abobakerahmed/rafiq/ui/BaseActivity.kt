@@ -26,11 +26,22 @@ abstract class BaseActivity : AppCompatActivity() {
         com.abobakerahmed.rafiq.core.Dates.hijriStyle = prefs.hijriFormat
         ThemeManager.applyTheme(this)
         super.onCreate(savedInstanceState)
+        // The two system bars follow the theme he chose, on every screen of the app.
+        ThemeManager.paintSystemBars(this)
     }
 
     /** The user asked for no shake on a tap or a toggle, so every screen turns haptics off. */
     override fun onContentChanged() {
         super.onContentChanged()
         window?.decorView?.let { com.abobakerahmed.rafiq.ui.Haptics.offLater(it) }
+    }
+
+    /**
+     * The volume keys, for every screen: the action he chose runs for whatever is sounding, not
+     * only on the alarm screen.
+     */
+    override fun onKeyDown(keyCode: Int, event: android.view.KeyEvent?): Boolean {
+        if (com.abobakerahmed.rafiq.core.VolumeActions.handle(this, keyCode)) return true
+        return super.onKeyDown(keyCode, event)
     }
 }

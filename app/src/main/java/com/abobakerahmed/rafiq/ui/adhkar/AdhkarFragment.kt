@@ -11,6 +11,8 @@ import android.widget.LinearLayout
 import android.widget.PopupMenu
 import android.widget.ScrollView
 import android.widget.TextView
+import android.widget.Toast
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.content.res.ResourcesCompat
 import androidx.fragment.app.Fragment
 import com.abobakerahmed.rafiq.R
@@ -28,7 +30,12 @@ import java.util.Locale
  * The adhkar of the day: the nine categories as cards in one row, then each dhikr as a card with
  * what is left of it, where it comes from, and a star for the favourites.
  */
-class AdhkarFragment : Fragment() {
+class AdhkarFragment : Fragment(), com.abobakerahmed.rafiq.ui.PageRebuild {
+    /** Builds this page again where it stands, from the resources as they are now. */
+    override fun rebuildPage() {
+        runCatching { onViewCreated(requireView(), null) }
+    }
+
 
     private lateinit var prefs: Prefs
     private lateinit var container: LinearLayout
@@ -36,6 +43,20 @@ class AdhkarFragment : Fragment() {
     private lateinit var starButton: ImageView
     private var groupIndex = 0
     private var counts: MutableMap<String, Int> = mutableMapOf()
+
+    /** «تحميل خط محلي» from this page's own list: the file is copied in and becomes the face here. */
+    private val adhkarPickFile = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri == null) return@registerForActivityResult
+        val path = com.abobakerahmed.rafiq.ui.Fonts.importFont(requireContext(), uri)
+        if (path == null) {
+            Toast.makeText(requireContext(), getString(R.string.font_file_failed), Toast.LENGTH_LONG).show()
+            return@registerForActivityResult
+        }
+        prefs.fontFile = path
+        prefs.adhkarFont = com.abobakerahmed.rafiq.ui.Fonts.FONT_FILE
+        Toast.makeText(requireContext(), getString(R.string.font_file_ok), Toast.LENGTH_SHORT).show()
+        render()
+    }
 
     override fun onCreateView(inflater: LayoutInflater, container: ViewGroup?, savedInstanceState: Bundle?): View {
         val ctx = requireContext()
@@ -98,8 +119,38 @@ class AdhkarFragment : Fragment() {
     private var shownScale = 0
     private var shownDay = ""
 
+    /** Fires at the next midnight, so a page left open resets its counts when the day turns. */
+    private val midnightTick = object : Runnable {
+        override fun run() {
+            if (!isResumed) return
+            render()
+            armMidnight()
+        }
+    }
+
+    private val midnightHandler = android.os.Handler(android.os.Looper.getMainLooper())
+
+    private fun armMidnight() {
+        midnightHandler.removeCallbacks(midnightTick)
+        val now = Calendar.getInstance()
+        val next = (now.clone() as Calendar).apply {
+            add(Calendar.DAY_OF_MONTH, 1)
+            set(Calendar.HOUR_OF_DAY, 0)
+            set(Calendar.MINUTE, 0)
+            set(Calendar.SECOND, 1)
+            set(Calendar.MILLISECOND, 0)
+        }
+        midnightHandler.postDelayed(midnightTick, (next.timeInMillis - now.timeInMillis).coerceAtLeast(1000L))
+    }
+
+    override fun onPause() {
+        midnightHandler.removeCallbacks(midnightTick)
+        super.onPause()
+    }
+
     override fun onResume() {
         super.onResume()
+        armMidnight()
         val wanted = prefs.adhkarTextScale
         // A new day starts every count from zero, even when the app was left open across midnight.
         val day = todayKey()
@@ -127,29 +178,15 @@ class AdhkarFragment : Fragment() {
         val ctx = requireContext()
         starButton = com.abobakerahmed.rafiq.ui.Headers.control(ctx, R.drawable.ic_star_solid) {
             prefs.adhkarFavouritesOnly = !prefs.adhkarFavouritesOnly
+            // Opening the favourites leaves any open teaching guide behind: the star is the
+            // favourites page, not a way back into the guide.
+            if (prefs.adhkarFavouritesOnly) learnId = null
             render()
         }.apply { layoutParams = (layoutParams as LinearLayout.LayoutParams).apply { marginStart = 0 } }
-        val menu = com.abobakerahmed.rafiq.ui.Headers.control(ctx, R.drawable.ic_more) { showAdhkarMenu(it) }
         return com.abobakerahmed.rafiq.ui.Headers.build(
             ctx, R.string.adhkar_title_full, R.drawable.ic_beads,
-            trailing = listOf(starButton, menu)
+            trailing = listOf(starButton)
         )
-    }
-
-    private fun showAdhkarMenu(anchor: View) {
-        val popup = PopupMenu(requireContext(), anchor)
-        popup.menu.add(0, 1, 0, getString(R.string.size_adhkar))
-        popup.menu.add(0, 2, 1, getString(R.string.settings_adhkar_font))
-        popup.menu.add(0, 3, 2, getString(R.string.adhkar_reset_today))
-        popup.setOnMenuItemClickListener { item ->
-            when (item.itemId) {
-                1 -> pickTextScale()
-                2 -> pickFont()
-                else -> resetToday()
-            }
-            true
-        }
-        popup.show()
     }
 
     /** Zeroes today's counts for the group on screen. */
@@ -163,7 +200,7 @@ class AdhkarFragment : Fragment() {
     private fun pickTextScale() {
         val values = listOf(85, 100, 110, 125)
         val labels = values.map { getString(R.string.percent_fmt, TimeFmt.digits(it.toString())) }.toTypedArray()
-        MaterialAlertDialogBuilder(requireContext())
+        com.abobakerahmed.rafiq.ui.Dialogs.builder(requireContext())
             .setTitle(R.string.size_adhkar)
             .setSingleChoiceItems(labels, values.indexOf(prefs.adhkarTextScale).coerceAtLeast(0)) { dialog, which ->
                 prefs.adhkarTextScale = values[which]
@@ -175,17 +212,21 @@ class AdhkarFragment : Fragment() {
     }
 
     private fun pickFont() {
-        val names = arrayOf(
-            getString(R.string.font_readex),
-            getString(R.string.font_cairo),
-            getString(R.string.font_amiri),
-            getString(R.string.font_motlaq),
-            getString(R.string.font_device)
-        )
-        MaterialAlertDialogBuilder(requireContext())
+        // The one list the rest of the app uses, read from Fonts so the adhkar page cannot offer a
+        // different set of faces from the settings row that sets the same value.
+        val values = com.abobakerahmed.rafiq.ui.Fonts.values()
+        val names = com.abobakerahmed.rafiq.ui.Fonts.choices(requireContext()).toTypedArray()
+        com.abobakerahmed.rafiq.ui.Dialogs.builder(requireContext())
             .setTitle(R.string.settings_adhkar_font)
-            .setSingleChoiceItems(names, prefs.adhkarFont.coerceIn(0, com.abobakerahmed.rafiq.ui.Fonts.FONT_LAST)) { dialog, which ->
-                prefs.adhkarFont = which
+            .setSingleChoiceItems(names, values.indexOf(prefs.adhkarFont).coerceAtLeast(0)) { dialog, which ->
+                val choice = values[which]
+                if (choice == com.abobakerahmed.rafiq.ui.Fonts.FONT_FILE) {
+                    // A file the phone holds, chosen here the same way the settings row does it.
+                    adhkarPickFile.launch(arrayOf("*/*"))
+                    dialog.dismiss()
+                    return@setSingleChoiceItems
+                }
+                prefs.adhkarFont = choice
                 dialog.dismiss()
                 render()
             }
@@ -198,7 +239,18 @@ class AdhkarFragment : Fragment() {
     /** Which teaching guide is open, or null when the adhkar themselves are showing. */
     private var learnId: String? = null
 
-    /** «تعلم الصلاة» and «تعلم الوضوء», side by side and spanning the width. */
+    /**
+     * The teaching guides, in the order they are offered: the prayer, wudu, then the full bath.
+     * One list, read by both the tab row and the chips, so a new guide cannot appear in one place
+     * and be missing from the other.
+     */
+    private val guides = listOf(
+        "salah" to R.string.learn_salah,
+        "wudu" to R.string.learn_wudu,
+        "ghusl" to R.string.learn_ghusl
+    )
+
+    /** «تعلم الصلاة» and «تعلم الوضوء» and «تعلم غسل الجنابة», side by side across the width. */
     private fun learnTabs(): View {
         val ctx = requireContext()
         val row = LinearLayout(ctx).apply {
@@ -207,7 +259,7 @@ class AdhkarFragment : Fragment() {
                 LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
             ).apply { topMargin = Ui.dp(ctx, 8f) }
         }
-        for ((id, labelRes) in listOf("salah" to R.string.learn_salah, "wudu" to R.string.learn_wudu)) {
+        for ((id, labelRes) in guides) {
             val on = learnId == id
             val tab = TextView(ctx).apply {
                 setText(labelRes)
@@ -225,13 +277,14 @@ class AdhkarFragment : Fragment() {
                 }
                 isClickable = true
                 setOnClickListener {
-                    learnId = if (learnId == id) null else id
+                    learnId = id
+                    prefs.adhkarFavouritesOnly = false
                     buildTabsAgain()
                     render()
                 }
             }
             row.addView(tab)
-            if (id == "salah") row.addView(View(ctx).apply {
+            if (id != guides.last().first) row.addView(View(ctx).apply {
                 layoutParams = LinearLayout.LayoutParams(Ui.dp(ctx, 8f), 1)
             })
         }
@@ -352,7 +405,8 @@ class AdhkarFragment : Fragment() {
         for ((i, g) in groups.withIndex()) {
             // While a teaching guide is open no group chip is selected either, so exactly one chip
             // in the row can ever carry the accent border.
-            row.addView(groupCard(g.titleAr, !favouritesOnly && learnId == null && i == groupIndex) {
+            val groupName = if (com.abobakerahmed.rafiq.core.Dates.isArabic()) g.titleAr else g.titleEn
+            row.addView(groupCard(groupName, !favouritesOnly && learnId == null && i == groupIndex) {
                 // One selection across the whole row: choosing a group closes any open guide.
                 learnId = null
                 groupIndex = i
@@ -360,10 +414,13 @@ class AdhkarFragment : Fragment() {
                 render()
             })
         }
-        // «تعلم الصلاة» and «تعلم الوضوء» sit at the end of the same row, and only one can be open.
-        for ((id, labelRes) in listOf("salah" to R.string.learn_salah, "wudu" to R.string.learn_wudu)) {
+        // The teaching guides sit at the end of the same row, and only one can be open.
+        for ((id, labelRes) in guides) {
             row.addView(groupCard(getString(labelRes), learnId == id) {
-                learnId = if (learnId == id) null else id
+                // A tap opens the guide and keeps it open. Tapping the same card again used to close
+                // it and fall back to whichever adhkar card was last chosen.
+                learnId = id
+                prefs.adhkarFavouritesOnly = false
                 render()
             })
         }
@@ -373,10 +430,9 @@ class AdhkarFragment : Fragment() {
         // The teaching chips sit at the far end of a horizontal scroller, so the chip that opens a
         // guide can be off screen the moment the guide appears, leaving the row with no selected
         // chip at all. Bring the open chip into view so the selection is always visible.
-        val openChip = when (learnId) {
-            null -> null
-            "salah" -> row.getChildAt(groups.size)
-            else -> row.getChildAt(groups.size + 1)
+        val openChip = learnId?.let { open ->
+            val at = guides.indexOfFirst { it.first == open }
+            if (at < 0) null else row.getChildAt(groups.size + at)
         }
         openChip?.let { chip ->
             // Wait for the row to be laid out before scrolling: before layout the chip has no
@@ -410,10 +466,15 @@ class AdhkarFragment : Fragment() {
                 for ((group, dhikr) in items) container.addView(card(dhikr, group.id, favourites))
                 return
             }
-            // Nothing starred yet: show the whole list rather than a page with no adhkar on it.
-            prefs.adhkarFavouritesOnly = false
-            starButton.imageTintList = android.content.res.ColorStateList.valueOf(Ui.onSurfaceVariant(ctx))
-            groupsRow.visibility = View.VISIBLE
+            // Nothing starred yet: the page says so. It must never quietly turn itself back into
+            // the whole list, which is what made non-favourites appear on the favourites screen.
+            container.addView(TextView(ctx).apply {
+                setText(R.string.adhkar_no_favourites)
+                textSize = 12.5f
+                setTextColor(Ui.onSurfaceVariant(ctx))
+                setPadding(Ui.dp(ctx, 6f), Ui.dp(ctx, 14f), Ui.dp(ctx, 6f), Ui.dp(ctx, 6f))
+            })
+            return
         }
 
         val group = groups[groupIndex.coerceIn(0, groups.size - 1)]
@@ -449,9 +510,10 @@ class AdhkarFragment : Fragment() {
     private fun groupCard(label: String, selected: Boolean, onClick: () -> Unit): View {
         val ctx = requireContext()
         val card = MaterialCardView(ctx).apply {
-            layoutParams = LinearLayout.LayoutParams(Ui.dp(ctx, 118f), LinearLayout.LayoutParams.WRAP_CONTENT).apply {
-                marginEnd = Ui.dp(ctx, 8f)
-            }
+            // Free width, so each name shows on one line; one height for all of them.
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT, Ui.dp(ctx, 38f)
+            ).apply { marginEnd = Ui.dp(ctx, 6f) }
             radius = Ui.dp(ctx, 16f).toFloat()
             strokeWidth = Ui.dp(ctx, 1.2f)
             strokeColor = if (selected) Ui.primary(ctx) else Ui.outline(ctx)
@@ -466,8 +528,9 @@ class AdhkarFragment : Fragment() {
             gravity = Gravity.CENTER
             typeface = com.abobakerahmed.rafiq.ui.Fonts.bold(ctx)
             setTextColor(if (selected) Ui.primary(ctx) else Ui.onSurfaceVariant(ctx))
-            maxLines = 2
-            setPadding(Ui.dp(ctx, 10f), Ui.dp(ctx, 14f), Ui.dp(ctx, 10f), Ui.dp(ctx, 14f))
+            maxLines = 1
+            ellipsize = android.text.TextUtils.TruncateAt.END
+            setPadding(Ui.dp(ctx, 10f), Ui.dp(ctx, 4f), Ui.dp(ctx, 10f), Ui.dp(ctx, 4f))
         })
         return card
     }
@@ -490,12 +553,24 @@ class AdhkarFragment : Fragment() {
         }
         val inner = LinearLayout(ctx).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(Ui.dp(ctx, 16f), Ui.dp(ctx, 14f), Ui.dp(ctx, 16f), Ui.dp(ctx, 10f))
+            // Compact, with a little air at the top so the first line of the dhikr never touches
+            // the card's edge.
+            setPadding(Ui.dp(ctx, 12f), Ui.dp(ctx, 8f), Ui.dp(ctx, 12f), Ui.dp(ctx, 4f))
         }
         val face = com.abobakerahmed.rafiq.ui.Fonts.appFace(ctx, prefs.adhkarFont)
         // The basmala or the taawwudh, when the dhikr carries one, takes its own line.
         var opening = ""
-        var bodyText = Adhkar.body(ctx, dhikr)
+        // The mushaf's rub-el-hizb mark (U+06DE) sits in some stored texts. It is a page marker of
+        // the printed Quran, not part of a dhikr, and at large sizes it reads as a black dot, so it
+        // is taken out of the text itself.
+        // The same two clean-ups the tafsir gets: a mark with no letter under it is not drawn, and
+        // the Quranic marks the chosen face has no glyph for give way to the standard ones.
+        // Ayat al-Kursi and the other Quranic adhkar are sacred text on this screen too: the Hafs
+        // face gets the two substitutions it needs, any other face takes the text as stored.
+        var bodyText = Adhkar.body(ctx, dhikr).let {
+            if (com.abobakerahmed.rafiq.ui.Fonts.isUthmaniFace(ctx, prefs.adhkarFont))
+                com.abobakerahmed.rafiq.core.ArabicText.forHafs(it) else it
+        }
         for (candidate in listOf(
             com.abobakerahmed.rafiq.core.Quran.basmala(ctx),
             getString(R.string.taawwudh)
@@ -509,24 +584,33 @@ class AdhkarFragment : Fragment() {
         }
         if (opening.isNotEmpty()) {
             inner.addView(TextView(ctx).apply {
-                this.text = opening
+                this.text = if (com.abobakerahmed.rafiq.ui.Fonts.isUthmaniFace(ctx, prefs.adhkarFont))
+                    com.abobakerahmed.rafiq.core.ArabicText.forHafs(opening) else opening
                 tag = com.abobakerahmed.rafiq.ui.Fonts.KEEP_TAG
-                typeface = face ?: ResourcesCompat.getFont(ctx, R.font.amiri_quran)
-                textSize = 16f * (prefs.adhkarTextScale.coerceIn(50, 150) / 100f)
-                setTextColor(if (done) Ui.onSurfaceVariant(ctx) else Ui.onSurface(ctx))
+                typeface = face ?: ResourcesCompat.getFont(ctx, R.font.uthmanic_hafs)
+                textSize = 16f * (prefs.adhkarTextScale.coerceIn(50, 200) / 100f)
+                // The mushaf's ink, so the ayah reads the same silver on a dark screen as the page does.
+                setTextColor(if (done) Ui.onSurfaceVariant(ctx) else Ui.mushafInk(ctx))
                 gravity = Gravity.CENTER
                 textDirection = View.TEXT_DIRECTION_RTL
                 setPadding(0, 0, 0, Ui.dp(ctx, 8f))
             })
         }
-        // The ayah number keeps the mushaf's own bracket, which only the Quran face draws, so the
-        // marker is set in that face whatever face the dhikr itself uses.
-        val numbered = android.text.SpannableString(bodyText)
-        val markFace = ResourcesCompat.getFont(ctx, R.font.amiri_quran)
+        // The ayah number is the Uthmani face's own medallion: the digits alone, set in that face,
+        // and the face closes its ring round them. The U+06DD the text carries is a ring of its own
+        // and nothing else — the empty medallion that stood beside the real one — so it is taken
+        // out here and the number is drawn at twice the size of the dhikr's own text.
+        val numbered = android.text.SpannableStringBuilder(bodyText.replace("\u06DD", ""))
+        val markFace = ResourcesCompat.getFont(ctx, R.font.uthmanic_hafs)
         if (markFace != null) {
-            for (hit in Regex("\uFD3F[\\d\\u0660-\\u0669]+\uFD3E").findAll(bodyText)) {
+            for (hit in Regex("[\u0660-\u0669]+").findAll(numbered.toString())) {
                 numbered.setSpan(
                     com.abobakerahmed.rafiq.ui.FaceSpan(markFace),
+                    hit.range.first, hit.range.last + 1,
+                    android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE
+                )
+                numbered.setSpan(
+                    android.text.style.RelativeSizeSpan(1.3f),
                     hit.range.first, hit.range.last + 1,
                     android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE
                 )
@@ -536,10 +620,10 @@ class AdhkarFragment : Fragment() {
             this.text = numbered
             // The chosen face is the dhikr's own: the app-wide pass must not overwrite it.
             tag = com.abobakerahmed.rafiq.ui.Fonts.KEEP_TAG
-            typeface = face ?: ResourcesCompat.getFont(ctx, R.font.amiri_quran)
-            textSize = 16f * (prefs.adhkarTextScale.coerceIn(50, 150) / 100f)
+            typeface = face ?: ResourcesCompat.getFont(ctx, R.font.uthmanic_hafs)
+            textSize = 16f * (prefs.adhkarTextScale.coerceIn(50, 200) / 100f)
             setTextColor(if (done) Ui.onSurfaceVariant(ctx) else Ui.onSurface(ctx))
-            setLineSpacing(Ui.dp(ctx, 8f).toFloat(), 1f)
+            setLineSpacing(Ui.dp(ctx, 2f).toFloat(), 1f)
             textDirection = View.TEXT_DIRECTION_RTL
             gravity = Gravity.CENTER
         }
@@ -548,7 +632,7 @@ class AdhkarFragment : Fragment() {
         val footer = LinearLayout(ctx).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            setPadding(0, Ui.dp(ctx, 10f), 0, 0)
+            setPadding(0, Ui.dp(ctx, 3f), 0, 0)
         }
         val left = TimeFmt.digits((dhikr.repeat - count).coerceAtLeast(0).toString())
         footer.addView(TextView(ctx).apply {
@@ -557,7 +641,7 @@ class AdhkarFragment : Fragment() {
             setTextColor(if (done) Ui.primary(ctx) else Ui.onSurfaceVariant(ctx))
         })
         footer.addView(TextView(ctx).apply {
-            text = Adhkar.reference(ctx, dhikr)
+            text = Adhkar.title(ctx, dhikr)
             textSize = 11f
             setTextColor(Ui.onSurfaceVariant(ctx))
             gravity = Gravity.END
@@ -596,8 +680,10 @@ class AdhkarFragment : Fragment() {
         inner.addView(footer)
         card.addView(inner)
         card.setOnClickListener {
-            val next = (counts[dhikr.id] ?: 0) + 1
-            counts[dhikr.id] = if (next > dhikr.repeat) 0 else next
+            // It counts up to its number and stops there. Tapping a finished dhikr used to wrap it
+            // back to zero, which read as the tap undoing the count; the long press still resets.
+            val next = ((counts[dhikr.id] ?: 0) + 1).coerceAtMost(dhikr.repeat)
+            counts[dhikr.id] = next
             prefs.setAdhkarProgress(group, todayKey(), counts)
             render()
         }

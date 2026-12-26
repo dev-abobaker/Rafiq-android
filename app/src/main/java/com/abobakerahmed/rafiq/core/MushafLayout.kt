@@ -27,7 +27,9 @@ object MushafLayout {
         val n = number.coerceIn(1, PAGE_COUNT)
         cache[n]?.let { return it }
         val text = runCatching {
-            context.assets.open(String.format("mushaf/page-%03d.json", n))
+            // Built in the root locale: with an Arabic default locale %03d writes Arabic-Indic
+            // digits, the file name misses, and the printed page comes up blank.
+            context.assets.open(String.format(java.util.Locale.ROOT, "mushaf/page-%03d.json", n))
                 .bufferedReader().use { it.readText() }
         }.getOrNull() ?: return null
         val json = runCatching { JSONObject(text) }.getOrNull() ?: return null

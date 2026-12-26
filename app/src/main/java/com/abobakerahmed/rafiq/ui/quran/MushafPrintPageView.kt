@@ -1,8 +1,12 @@
 package com.abobakerahmed.rafiq.ui.quran
 
 import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.PorterDuff
+import android.graphics.PorterDuffColorFilter
 import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.RectF
@@ -36,13 +40,18 @@ class MushafPrintPageView(context: Context) : View(context) {
         private const val TEXT_BOTTOM = 54f
         private const val TEXT_SIZE = 29f
         /** A line never stretches past this, so a wide line still reads as the same hand. */
-        private const val SCALE_MAX = 1.08f
+        private const val SCALE_MAX = 1.02f
         private const val SCALE_MIN = 0.92f
         /** The word gap may open this much over a normal space, and no more. */
-        private const val GAP_MAX = 1.15f
+        private const val GAP_MAX = 6f
         /** The frame the print gives the two opening pages. */
         private const val FRAME_INSET = 14f
-        private const val BAND_H = 50f
+        // His frame's own proportions at the page's width: 532 across wants 59 down, and the
+        // slot keeps a hair of clearance, so the ornament is not stretched sideways.
+        private const val BAND_H = 57f
+        /** The proportions of the three ornament frames, measured from the images themselves. */
+        private const val HEADER_ASPECT = 98f / 1600f
+        private const val BAND_ASPECT = 160f / 1437f
         /** The basmala as the print writes it, in the page's own orthography. */
         private const val BASMALA = "بِسۡمِ ٱللَّهِ ٱلرَّحۡمَٰنِ ٱلرَّحِيمِ"
         private const val BASMALA_SIZE = 28f
@@ -66,6 +75,9 @@ class MushafPrintPageView(context: Context) : View(context) {
     var pageNumber: Int = 1
         set(value) { field = value; page = null; panX = 0f; panY = 0f; pinch = 1f; invalidate() }
 
+    /** Every word the page has drawn since the last reset, for the check against the source text. */
+    val drawnWords = mutableListOf<String>()
+
     /** A tap on an ayah: the surah and the ayah. */
     var onAyahTap: ((Int, Int) -> Unit)? = null
 
@@ -87,6 +99,16 @@ class MushafPrintPageView(context: Context) : View(context) {
 
     /** Where the page was actually drawn, so a touch can be turned back into page coordinates. */
     private var drawZoom = 1f
+
+    /** The height's own scale, which carries the extra tenth and the size, so a touch maps back. */
+    private var drawZoomY = 1f
+
+    /**
+     * The printed page's height against its printed proportions: a tenth taller, same width, while
+     * the phone is on gesture navigation. A three-button navigation bar takes that room off the
+     * screen, so the tenth comes off with it and the last line is not cut behind the tab bar.
+     */
+    var tallerFactor: Float = 1.10f
     private var drawDx = 0f
     private var drawDy = 0f
 
@@ -99,7 +121,95 @@ class MushafPrintPageView(context: Context) : View(context) {
     private val highlight = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
     private val rosette = Path()
 
-    private val nameFace: Typeface? by lazy { ResourcesCompat.getFont(context, R.font.amiri_bold) }
+    /** The page's margins and bands take the face the reader chose, the same one as its text. */
+    /**
+     * The chip's own face: the app font, in the printed page as in the free one, whatever the
+     * mushaf body is set in. Set by the caller; the body face is the fallback.
+     */
+    var chipFace: Typeface? = null
+    private val nameFace: Typeface? get() = chipFace ?: face
+
+    /** The face whose U+06DD carries the ornate ayah number: the medallion of the printed page. */
+    private val rosetteFace: Typeface? by lazy { ResourcesCompat.getFont(context, R.font.uthmanic_hafs) }
+
+    /**
+     * The accent the ayah number is drawn in, resolved from the app's own accent for the theme in
+     * force: #D7AA77 on the dark theme with the gold accent, #B57F3D on the light one, and whatever
+     * the chosen accent is otherwise. Never a fixed pair and never the caller's leftover value.
+     */
+    private val accentInk: Int
+        get() = com.abobakerahmed.rafiq.ui.Ui.accentThemed(
+            context, com.abobakerahmed.rafiq.core.Prefs(context).accent
+        )
+
+    /** Whether this page is drawn in the Hafs face, which needs the two substitutions. */
+    private val hafsFace: Boolean get() = face != null && face == rosetteFace
+
+    /**
+     * The three ornament frames of the printed page, as he drew them: the head of every page, its
+     * foot, and the band that opens a surah. The images are white line on black; their black was
+     * keyed to transparency, so the frame takes whatever colour it is drawn in and the page shows
+     * through the spaces between the lines.
+     */
+    private val headerFrame: Bitmap? by lazy { BitmapFactory.decodeResource(resources, R.drawable.mushaf_frame_header) }
+    private val footerFrame: Bitmap? by lazy { BitmapFactory.decodeResource(resources, R.drawable.mushaf_frame_footer) }
+    // The band that opens a surah is the chip's own frame, the one he drew for it, so the page
+    // and the free mode's chip are the same shape and not two drawings of it.
+    private val bandFrame: Bitmap? by lazy { BitmapFactory.decodeResource(resources, R.drawable.mushaf_band_chip) }
+    private val framePaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
+    private val frameRect = RectF()
+
+    /**
+     * Draws one frame into the given box, in one colour. False when the image did not load.
+     *
+     * [passes] lays the drawing down more than once. The frames are fine white line on nothing, and
+     * one pass leaves the thinnest of those lines short of the colour they are drawn in: the band
+     * came out a darker gold than the text inside it. Laid down the number of times [ChipSpec] names,
+     * the lines reach the accent and the chip is one colour.
+     */
+    private fun drawFrame(
+        canvas: Canvas, frame: Bitmap?, left: Float, top: Float, right: Float, bottom: Float, tint: Int,
+        passes: Int = 1
+    ): Boolean {
+        if (frame == null || frame.isRecycled) return false
+        framePaint.colorFilter = PorterDuffColorFilter(tint, PorterDuff.Mode.SRC_IN)
+        frameRect.set(left, top, right, bottom)
+        repeat(passes) { canvas.drawBitmap(frame, null, frameRect, framePaint) }
+        return true
+    }
+
+    /**
+     * One piece of text inside one empty panel of a frame, given as fractions of the frame's own
+     * width and height. The size shrinks rather than letting the text spill over the panel's line.
+     */
+    private fun drawInPanel(
+        canvas: Canvas,
+        frameLeft: Float, frameTop: Float, frameW: Float, frameH: Float,
+        x0: Float, x1: Float, y0: Float, y1: Float,
+        text: String, size: Float, color: Int, bold: Boolean = false
+    ) {
+        if (text.isEmpty()) return
+        val left = frameLeft + frameW * x0
+        val right = frameLeft + frameW * x1
+        val top = frameTop + frameH * y0
+        val bottom = frameTop + frameH * y1
+        // One face for every chip: the app's own font, in both modes, on all three frames.
+        smallPaint.typeface = nameFace
+        smallPaint.isFakeBoldText = bold
+        smallPaint.color = color
+        smallPaint.textAlign = Paint.Align.CENTER
+        var point = size
+        smallPaint.textSize = point
+        val measured = smallPaint.measureText(text)
+        val room = (right - left) * ChipSpec.FIT
+        if (measured > room && measured > 0f) {
+            point *= room / measured
+            smallPaint.textSize = point
+        }
+        val metrics = smallPaint.fontMetrics
+        val baseline = (top + bottom) / 2f - (metrics.ascent + metrics.descent) / 2f
+        canvas.drawText(text, (left + right) / 2f, baseline, smallPaint)
+    }
 
     /** One word where it was drawn, with the ayah it belongs to. */
     private class Hit(
@@ -183,7 +293,7 @@ class MushafPrintPageView(context: Context) : View(context) {
     private fun wordAt(x: Float, y: Float): Int {
         if (drawZoom <= 0f) return -1
         val px = (x - drawDx) / drawZoom
-        val py = (y - drawDy) / drawZoom
+        val py = (y - drawDy) / drawZoomY
         var best = -1
         var bestDistance = Float.MAX_VALUE
         for (i in hits.indices) {
@@ -310,17 +420,23 @@ class MushafPrintPageView(context: Context) : View(context) {
         // The page takes the whole box it is given: whichever of width or height runs out first
         // sets the size, so it fills the space between the header and the tab bar without cropping.
         val fit = minOf(width / PAGE_W, height / PAGE_H)
-        val zoom = fit * (sizePercent / 100f) * pinch
+        // The size spends itself on the height and never on the width: the page keeps the width the
+        // box gives it, so a bigger size makes it taller and does not stretch it across.
+        val sizeFactor = sizePercent / 100f
+        val zoom = fit * pinch
         val pageW = PAGE_W * zoom
-        val pageH = PAGE_H * zoom
+        // The printed page stands a tenth taller than its own printed proportions, and no wider:
+        // the width is exactly what it was, only the height grows, so nothing is stretched across.
+        val pageH = PAGE_H * zoom * tallerFactor * sizeFactor
         val dx = if (pageW <= width) (width - pageW) / 2f else 0f
         val dy = if (pageH <= height) (height - pageH) / 2f else 0f
         drawZoom = zoom
+        drawZoomY = zoom * tallerFactor * sizeFactor
         drawDx = dx + panX
         drawDy = dy + panY
         canvas.save()
         canvas.translate(drawDx, drawDy)
-        canvas.scale(zoom, zoom)
+        canvas.scale(zoom, zoom * tallerFactor * sizeFactor)
         hits.clear()
         drawPage(canvas, data)
         drawSelection(canvas)
@@ -352,6 +468,46 @@ class MushafPrintPageView(context: Context) : View(context) {
         return out
     }
 
+    /** The ornament at the head of every page: the surah's name in the middle, the juz beside it. */
+    private fun drawHeaderFrame(canvas: Canvas, data: MushafLayout.Page) {
+        val left = MARGIN_X
+        val right = PAGE_W - MARGIN_X
+        val w = right - left
+        val h = w * HEADER_ASPECT
+        val top = 2f
+        val bottom = top + h
+        if (!drawFrame(canvas, headerFrame, left, top, right, bottom, ink)) {
+            marginPaint.textSize = 17f
+            marginPaint.typeface = nameFace
+            marginPaint.color = muted
+            marginPaint.textAlign = Paint.Align.LEFT
+            canvas.drawText(
+                com.abobakerahmed.rafiq.core.Quran.surahName(context, data.firstSurah), MARGIN_X, HEADER_Y, marginPaint
+            )
+            marginPaint.textAlign = Paint.Align.RIGHT
+            canvas.drawText(
+                "الجزء " + data.juz, PAGE_W - MARGIN_X, HEADER_Y, marginPaint
+            )
+            return
+        }
+        // The frame has a panel at each end: the surah's number before its name on the right, the
+        // juz on the left, as he wrote both.
+        val n = ChipSpec.HEAD_NAME
+        drawInPanel(
+            canvas, left, top, w, h, n[0], n[1], n[2], n[3],
+            data.firstSurah.toString() + " - " +
+                com.abobakerahmed.rafiq.core.Quran.surahName(context, data.firstSurah),
+            PAGE_W * ChipSpec.TEXT, ink
+        )
+        val j = ChipSpec.HEAD_JUZ
+        drawInPanel(
+            canvas, left, top, w, h, j[0], j[1], j[2], j[3],
+            context.getString(
+                R.string.mushaf_juz_number, data.juz.toString()
+            ), PAGE_W * ChipSpec.TEXT, ink
+        )
+    }
+
     private fun drawPage(canvas: Canvas, data: MushafLayout.Page) {
         // Al-Fatiha and the opening of Al-Baqarah are the print's two framed pages: the text sits
         // inside a decorated border and is pulled in from the margins to clear it.
@@ -365,16 +521,9 @@ class MushafPrintPageView(context: Context) : View(context) {
         // set the step: the fifteen text lines stay where the print puts them.
         val step = (PAGE_H - textTop - textBottom) / data.lines.size.coerceAtLeast(1)
 
-        // The margins: the surah on the left of the header, the juz on the right, as printed.
-        marginPaint.textSize = 17f
-        marginPaint.typeface = nameFace
-        marginPaint.color = muted
-        marginPaint.textAlign = Paint.Align.LEFT
-        canvas.drawText(
-            com.abobakerahmed.rafiq.core.Quran.surahName(context, data.firstSurah), MARGIN_X, HEADER_Y, marginPaint
-        )
-        marginPaint.textAlign = Paint.Align.RIGHT
-        canvas.drawText("الجزء " + com.abobakerahmed.rafiq.core.TimeFmt.digits(data.juz), PAGE_W - MARGIN_X, HEADER_Y, marginPaint)
+        // The head of the page: his frame, the surah in its central medallion and the juz in the
+        // small panel beside it, both in the accent the frame is drawn in.
+        drawHeaderFrame(canvas, data)
 
         lineScales.clear()
         lineTatweels.clear()
@@ -400,7 +549,12 @@ class MushafPrintPageView(context: Context) : View(context) {
         for ((index, line) in data.lines.withIndex()) {
             val top = textTop + (line.number - 1) * step
             when {
-                line.kind == "surah" -> drawSurahBand(canvas, top + step / 2f, line.surah)
+                // A band that opens the page is pulled towards the head, because the gap between
+                // the header ornament and it was wider than the print's. A band inside the page
+                // sits lower instead, so the last line of the surah above it does not touch it.
+                line.kind == "surah" -> drawSurahBand(
+                    canvas, top + step / 2f + (if (line.number == 1) -7f else 6f), line.surah
+                )
                 line.kind == "basmala" || isBasmalaLine(line) ->
                     drawBasmala(canvas, top + step / 2f)
                 else -> drawTextLine(canvas, top + step / 2f, line, ayahs.getOrNull(index), closesSurah(data, index, line))
@@ -467,6 +621,44 @@ class MushafPrintPageView(context: Context) : View(context) {
      * مكية or مدنية and the juz on its left. The page number stays in the margin below the text.
      */
     private fun drawSurahBand(canvas: Canvas, centreY: Float, surah: Int) {
+        val entry = runCatching {
+            com.abobakerahmed.rafiq.core.Quran.surahs(context).firstOrNull { it.index == surah }
+        }.getOrNull()
+        // His band, fitted to the one line the print gives a surah: the name in the wide panel,
+        // then its ayah count, its place in the book, its type and its juz in the four small ones.
+        val left = MARGIN_X
+        val right = PAGE_W - MARGIN_X
+        val w = right - left
+        val h = minOf(w * BAND_ASPECT, BAND_H)
+        val top = centreY - h / 2f
+        val bottom = centreY + h / 2f
+        if (drawFrame(canvas, bandFrame, left, top, right, bottom, accent, ChipSpec.FRAME_PASSES)) {
+            // His three panels, the chip's own: the name in the wide middle field, carrying its
+            // number before it, the ayah count alone in the right cartouche, the type alone in the
+            // left one.
+            // The name alone in the middle field: the number belongs to the page's header, not here.
+            val name = ChipSpec.BAND_NAME
+            drawInPanel(
+                canvas, left, top, w, h, name[0], name[1], name[2], name[3],
+                com.abobakerahmed.rafiq.core.Quran.surahName(context, surah), PAGE_W * ChipSpec.TEXT, accent
+            )
+            if (entry != null) {
+                val place = context.getString(
+                    if (entry.revelation.startsWith("Mecc")) R.string.revelation_meccan else R.string.revelation_medinan
+                )
+                // The count alone: a number in the cartouche, no medallion and no word. It follows
+                // the app's own numbering, as every other number on the page does.
+                val count = ChipSpec.BAND_COUNT
+                drawInPanel(
+                    canvas, left, top, w, h, count[0], count[1], count[2], count[3],
+                    com.abobakerahmed.rafiq.core.TimeFmt.digits(entry.ayahs.toString()),
+                    PAGE_W * ChipSpec.TEXT, accent
+                )
+                val p = ChipSpec.BAND_PLACE
+                drawInPanel(canvas, left, top, w, h, p[0], p[1], p[2], p[3], place, PAGE_W * ChipSpec.TEXT, accent)
+            }
+            return
+        }
         val rect = RectF(MARGIN_X, centreY - BAND_H / 2f, PAGE_W - MARGIN_X, centreY + BAND_H / 2f)
         // The card takes the chosen accent, and its ink follows it so the name still reads.
         fill.color = accent
@@ -477,16 +669,15 @@ class MushafPrintPageView(context: Context) : View(context) {
         val bandInk = onColor(accent)
         val bandMuted = withAlpha(bandInk, 0xCC)
 
-        val entry = runCatching {
-            com.abobakerahmed.rafiq.core.Quran.surahs(context).firstOrNull { it.index == surah }
-        }.getOrNull()
-
         bandPaint.typeface = nameFace
+        // Regular weight: the frame chips carried the same fake bold the ayah numbers inherited,
+        // and he wants all of them even. Size, colour and position are unchanged.
+        bandPaint.isFakeBoldText = false
         bandPaint.textSize = 23f
         bandPaint.color = bandInk
         bandPaint.textAlign = Paint.Align.CENTER
         canvas.drawText(
-            "سورة " + com.abobakerahmed.rafiq.core.Quran.surahName(context, surah),
+            com.abobakerahmed.rafiq.core.Quran.surahName(context, surah),
             PAGE_W / 2f, centreY + 8.5f, bandPaint
         )
 
@@ -495,8 +686,8 @@ class MushafPrintPageView(context: Context) : View(context) {
             bandPaint.color = bandMuted
             bandPaint.textAlign = Paint.Align.RIGHT
             val rightX = PAGE_W - MARGIN_X - 14f
-            canvas.drawText(com.abobakerahmed.rafiq.core.TimeFmt.digits(entry.ayahs) + " آية", rightX, centreY - 5f, bandPaint)
-            canvas.drawText("السورة " + com.abobakerahmed.rafiq.core.TimeFmt.digits(entry.index), rightX, centreY + 12f, bandPaint)
+            canvas.drawText(entry.ayahs.toString() + " آية", rightX, centreY - 5f, bandPaint)
+            canvas.drawText("السورة " + entry.index, rightX, centreY + 12f, bandPaint)
 
             bandPaint.textAlign = Paint.Align.LEFT
             val leftX = MARGIN_X + 14f
@@ -504,7 +695,7 @@ class MushafPrintPageView(context: Context) : View(context) {
                 if (entry.revelation.startsWith("Mecc")) R.string.revelation_meccan else R.string.revelation_medinan
             )
             canvas.drawText(place, leftX, centreY - 5f, bandPaint)
-            val juz = com.abobakerahmed.rafiq.core.TimeFmt.digits(MushafLayout.page(context, pageNumber)?.juz ?: 1)
+            val juz = (MushafLayout.page(context, pageNumber)?.juz ?: 1).toString()
             canvas.drawText("الجزء " + juz, leftX, centreY + 12f, bandPaint)
         }
         bandPaint.textAlign = Paint.Align.CENTER
@@ -548,35 +739,41 @@ class MushafPrintPageView(context: Context) : View(context) {
         body.textSize = TEXT_SIZE
         body.color = ink
         val space = body.measureText(" ")
-        val rosetteR = TEXT_SIZE * 0.52f
-        // The mark never touches the words either side of it: a small, even gap, not a space.
-        val markPad = rosetteR * 0.34f
-        val markW = rosetteR * 2.8f + markPad * 2
+        // The medallion is one glyph: its height grows with its width, so it can only be as wide as
+        // the line is tall before it starts to touch the lines above and below it. This is that
+        // limit: about one and a half times the old mark, not the double that was asked for.
+        val rosetteR = TEXT_SIZE * 0.78f
+        // The mark never touches the words either side of it, and nothing more: the reserve is the
+        // medallion's own width plus this one small gap on each side, so the number sits close to
+        // the words instead of inside a wide empty slot.
+        val markPad = rosetteR * 0.07f
 
         var words = 0f
         var count = 0
         for (token in line.words) {
-            words += if (token.startsWith("^")) markW else body.measureText(token)
+            words += if (token.startsWith("^")) {
+                medallionWidth(token.substring(1).toIntOrNull() ?: 0, rosetteR) + 2 * markPad
+            } else {
+                body.measureText(token)
+            }
             count++
         }
         if (count == 0 || words <= 0f) return
         val gaps = (count - 1).coerceAtLeast(1)
 
-        // Every line reaches the left margin from the right one, and the width comes from two
-        // bounded places: the word gaps open a little (never past GAP_MAX of a space), and what is
-        // still missing is taken by a small horizontal stretch of the whole line. The stretch
-        // changes how wide the letters are drawn, never how tall, and never past SCALE_MAX, so a
-        // short line reads as a slightly wider hand rather than as bigger type. A line that still
-        // falls short comes out short.
+        // Every line reaches both margins, and the only thing that moves is the space between the
+        // words: no character is inserted, no letter is stretched, nothing is joined or split.
+        // He settled the trade: equality wins and the spaces may open as far as they must. Every
+        // line is stretched to the margin, however few its words. The only lines left centred are
+        // the page's own centred lines (the basmala and the sura headings), which are not justified
+        // lines at all.
         val glyph = pageGlyph
         val block = PAGE_W - 2 * (MARGIN_X + blockInset)
         val room = block / glyph
-        val gapCeiling = space * GAP_MAX
-        // Kashida first: where the gaps at their ceiling still leave the line short, tatweels are
-        // pushed into the legal joining positions, spread over the words, and the line is measured
-        // again after each one. This is display only: the strings drawn are copies, and the layout
-        // data, the search and the copy path keep the original text.
+        val wantGap = if (gaps > 0) (room - words) / gaps else 0f
         if (centredPage) {
+            val centredWords = if (hafsFace) line.words.map { com.abobakerahmed.rafiq.core.ArabicText.forHafs(it) } else line.words
+            for (word in centredWords) if (!word.startsWith("^")) drawnWords.add(word)
             // Centred, ragged on both sides: natural spacing, no kashida, no stretch, the line
             // placed about the page's own axis.
             val width = words + space * (count - 1).coerceAtLeast(0)
@@ -594,17 +791,18 @@ class MushafPrintPageView(context: Context) : View(context) {
             var xc = 0f
             val lowC = minOf(selFrom, selTo)
             val highC = maxOf(selFrom, selTo)
-            for ((index, token) in line.words.withIndex()) {
+            for ((index, token) in centredWords.withIndex()) {
                 val ayah = ayahNumbers?.getOrNull(index) ?: -1
                 val selected = selSurah > 0 && selFrom > 0 && line.surah == selSurah && ayah >= lowC && ayah <= highC
                 if (token.startsWith("^")) {
                     val number = token.substring(1).toIntOrNull() ?: 0
+                    val markW = medallionWidth(number, rosetteR) + 2 * markPad
                     xc -= markW
                     if (selected) {
                         highlight.color = withAlpha(accent, 0x5E)
                         canvas.drawRect(xc, -TEXT_SIZE * 0.86f, xc + markW, TEXT_SIZE * 0.30f, highlight)
                     }
-                    drawRosette(canvas, xc + markPad + rosetteR * 1.4f, -TEXT_SIZE * 0.34f, rosetteR, number)
+                    drawRosette(canvas, xc + markPad + (markW - 2 * markPad) / 2f, -TEXT_SIZE * 0.34f, rosetteR, number)
                 } else {
                     val w = body.measureText(token)
                     xc -= w
@@ -612,7 +810,7 @@ class MushafPrintPageView(context: Context) : View(context) {
                         highlight.color = withAlpha(accent, 0x5E)
                         canvas.drawRect(xc, -TEXT_SIZE * 0.86f, xc + w, TEXT_SIZE * 0.30f, highlight)
                     }
-                    canvas.drawText(token, xc, 0f, body)
+                    drawWord(canvas, token, xc, w)
                     if (line.surah > 0 && ayah > 0) {
                         hits.add(
                             Hit(
@@ -622,7 +820,7 @@ class MushafPrintPageView(context: Context) : View(context) {
                                 bottom = baselineC + metricsC.descent,
                                 surah = line.surah,
                                 ayah = ayah,
-                                text = com.abobakerahmed.rafiq.core.Kashida.clean(token)
+                                text = token
                             )
                         )
                     }
@@ -632,40 +830,13 @@ class MushafPrintPageView(context: Context) : View(context) {
             canvas.restore()
             return
         }
-        var tatweels = 0
-        var drawn = line.words.map { com.abobakerahmed.rafiq.core.Kashida.clean(it) }
-        val tatweelW = body.measureText("\u0640")
-        if (words + gapCeiling * gaps < room && tatweelW > 0f) {
-            val shortfall = room - (words + gapCeiling * gaps)
-            // Bounded per word, not per line: a line of short words needs more kashidas to reach
-            // the margin, and reaching it is the whole point.
-            var need = kotlin.math.ceil(shortfall / tatweelW).toInt()
-                .coerceIn(0, line.words.size * 6)
-            val counts = IntArray(line.words.size)
-            var guard = 0
-            while (need > 0 && guard < line.words.size * 6 + 4) {
-                var changed = false
-                for (i in line.words.indices) {
-                    if (need <= 0) break
-                    if (line.words[i].startsWith("^")) continue
-                    if (counts[i] >= 6) continue
-                    val before = com.abobakerahmed.rafiq.core.Kashida.apply(line.words[i], counts[i])
-                    val after = com.abobakerahmed.rafiq.core.Kashida.apply(line.words[i], counts[i] + 1)
-                    if (after == before) continue
-                    words += body.measureText(after) - body.measureText(before)
-                    counts[i] += 1
-                    tatweels += 1
-                    need -= 1
-                    changed = true
-                }
-                if (!changed) break
-                guard += 1
-            }
-            drawn = line.words.mapIndexed { i, w ->
-                com.abobakerahmed.rafiq.core.Kashida.apply(w, counts[i])
-            }
-        }
-        lineTatweels.add(tatweels)
+        // The line is drawn exactly as the mushaf writes it: no tatweel is inserted, no character
+        // is swapped, nothing is joined or split. The justification below only moves the word gaps
+        // and stretches the whole line horizontally, and neither touches the text.
+        // The Hafs face needs its two substitutions; every other face takes the text as stored.
+        val drawn = if (hafsFace) line.words.map { com.abobakerahmed.rafiq.core.ArabicText.forHafs(it) } else line.words
+        for (word in drawn) if (!word.startsWith("^")) drawnWords.add(word)
+        lineTatweels.add(0)
         var gap: Float
         var scaleX = 1f
         if (words >= room) {
@@ -674,11 +845,8 @@ class MushafPrintPageView(context: Context) : View(context) {
             gap = 0f
             scaleX = (room / words).coerceIn(SCALE_MIN, 1f)
         } else {
-            gap = (room - words) / gaps
-            if (gap > gapCeiling) {
-                gap = gapCeiling
-                scaleX = (room / (words + gap * gaps)).coerceIn(1f, SCALE_MAX)
-            }
+            // The gaps take whatever is missing, so the line lands on the margin.
+            gap = wantGap
         }
         lineScales.add(glyph)
         lineWidths.add((words + gap * gaps) * glyph * scaleX)
@@ -705,12 +873,13 @@ class MushafPrintPageView(context: Context) : View(context) {
             val selected = selSurah > 0 && selFrom > 0 && line.surah == selSurah && ayah >= low && ayah <= high
             if (token.startsWith("^")) {
                 val number = token.substring(1).toIntOrNull() ?: 0
+                val markW = medallionWidth(number, rosetteR) + 2 * markPad
                 x -= markW
                 if (selected) {
                     highlight.color = withAlpha(accent, 0x5E)
                     canvas.drawRect(x, -TEXT_SIZE * 0.86f, x + markW, TEXT_SIZE * 0.30f, highlight)
                 }
-                drawRosette(canvas, x + markPad + rosetteR * 1.4f, -TEXT_SIZE * 0.34f, rosetteR, number)
+                drawRosette(canvas, x + markPad + (markW - 2 * markPad) / 2f, -TEXT_SIZE * 0.34f, rosetteR, number)
             } else {
                 val w = body.measureText(token)
                 x -= w
@@ -718,7 +887,7 @@ class MushafPrintPageView(context: Context) : View(context) {
                     highlight.color = withAlpha(accent, 0x5E)
                     canvas.drawRect(x, -TEXT_SIZE * 0.86f, x + w, TEXT_SIZE * 0.30f, highlight)
                 }
-                canvas.drawText(token, x, 0f, body)
+                drawWord(canvas, token, x, w)
                 if (line.surah > 0 && ayah > 0) {
                     hits.add(
                         Hit(
@@ -728,7 +897,7 @@ class MushafPrintPageView(context: Context) : View(context) {
                             bottom = baseline + metrics.descent,
                             surah = line.surah,
                             ayah = ayah,
-                            text = com.abobakerahmed.rafiq.core.Kashida.clean(token)
+                            text = token
                         )
                     )
                 }
@@ -736,6 +905,49 @@ class MushafPrintPageView(context: Context) : View(context) {
             x -= gap
         }
         canvas.restore()
+    }
+
+    /** The mushaf's page marks: the rub el hizb and the sajda, each at an edge of its word. */
+    private val markChars = charArrayOf('\u06DE', '\u06E9')
+
+    private val markPaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
+        textAlign = Paint.Align.LEFT
+        isSubpixelText = true
+        isFakeBoldText = false
+    }
+
+    /**
+     * One word of the page. The hizb and sajda marks inside it are drawn in the accent the rest
+     * of the page's marks use; the letters keep the page's ink. The runs are laid from the word's
+     * right edge, which is where the line starts, so the word keeps its shape and its width.
+     */
+    private fun drawWord(canvas: Canvas, token: String, x: Float, width: Float) {
+        if (token.none { it in markChars }) {
+            canvas.drawText(token, x, 0f, body)
+            return
+        }
+        markPaint.typeface = body.typeface
+        markPaint.textSize = body.textSize
+        markPaint.color = accentInk
+        val runs = ArrayList<Pair<String, Boolean>>()
+        val run = StringBuilder()
+        var runIsMark = token[0] in markChars
+        for (ch in token) {
+            val isMark = ch in markChars
+            if (isMark != runIsMark && run.isNotEmpty()) {
+                runs.add(run.toString() to runIsMark)
+                run.setLength(0)
+            }
+            runIsMark = isMark
+            run.append(ch)
+        }
+        if (run.isNotEmpty()) runs.add(run.toString() to runIsMark)
+        var cursor = x + width
+        for ((text, isMark) in runs) {
+            val paint = if (isMark) markPaint else body
+            cursor -= paint.measureText(text)
+            canvas.drawText(text, cursor, 0f, paint)
+        }
     }
 
     /** Dark ink on a light fill and light ink on a dark one, so text always reads on the accent. */
@@ -761,36 +973,54 @@ class MushafPrintPageView(context: Context) : View(context) {
      * they are. It is drawn once on the right of the number and once mirrored on its left, so the
      * pair closes round the number like a bracket.
      */
+    /** The digits the Uthmani face turns into its own ornate medallion, in the order it reads them. */
+    private fun markOf(number: Int): String {
+        val hindi = com.abobakerahmed.rafiq.core.TimeFmt.hindi(number)
+        return hindi.reversed()
+    }
+
+    /**
+     * How wide the medallion for one ayah number actually is at [r]. The page used to reserve a
+     * fixed slot nearly twice that wide, which left a visible gap either side of every number; the
+     * line now reserves the medallion itself and a hair of padding.
+     */
+    private fun medallionWidth(number: Int, r: Float): Float {
+        smallPaint.typeface = rosetteFace
+        smallPaint.textSize = r * 2.1f
+        val slot = r * 3.28f
+        val measured = smallPaint.measureText(markOf(number))
+        return if (measured > slot) slot else measured
+    }
+
     private fun drawRosette(canvas: Canvas, cx: Float, cy: Float, r: Float, number: Int) {
-        // The mark he asked for: the adhkar card's own ayah mark, the mushaf bracket with the
-        // number inside it, set in the Quran face. His traced ornament (Ornament.path, from
-        // 8PNG-e03e1b52.jpg) is kept in the tree, unused, in case he wants it back on the page.
-        // Drawn as three pieces rather than one string: a single string put through the canvas is
-        // laid out with no paragraph direction, so the two ornate brackets could come out the
-        // wrong way round, and the number sat wherever the shaping put it. Each piece is placed
-        // from the centre instead, so the brackets always face the way the adhkar card's do and
-        // the number is centred between them by construction.
-        // The same face the adhkar card sets its mark in, so the two marks are the same glyphs and
-        // not merely the same characters in two different designs.
-        smallPaint.typeface = nameFace
-        smallPaint.color = accent
+        // His rule, tested with the digits this face actually keys on (Hindi, U+0660–U+0669) and
+        // not with ASCII ones: the Uthmanic Hafs face ligates the Hindi digits into its own ornate
+        // ayah medallion. Two digits it takes in the order given; a three-digit number it builds by
+        // consuming them from the far end, so above 99 the digits are handed over reversed and the
+        // medallion comes out reading the real number — ١٠٥ fed as ٥٠١ draws one medallion reading
+        // ١٠٥. Fed in order, three digits break into three separate medallions instead. The ayah's
+        // own number is never touched; only the order of the characters given to the face.
+        // The app draws no brackets on this page any more: the medallion is the face's.
+        // The ayah number is the Uthmani face's own medallion, whatever face the page is set in:
+        // its shape never changes with the font setting.
+        smallPaint.typeface = rosetteFace
+        // The number is drawn at its normal weight. The paint is shared with the surah chip, which
+        // sets a fake bold on it, and the medallions inherited it: the numeral filled in and read
+        // smudged inside its ring. Size, colour and the medallion itself are untouched.
+        smallPaint.isFakeBoldText = false
+        // The ayah number carries the accent again, as it always did — read from the app's own
+        // token for the theme in force, not from the value the caller happened to pass, so the
+        // number and the surah chip above it are one colour in both themes.
+        smallPaint.color = accentInk
         smallPaint.textAlign = Paint.Align.CENTER
-        smallPaint.textSize = r * 1.55f
-        val digit = com.abobakerahmed.rafiq.core.TimeFmt.digits(number)
-        // The card's mark, laid out in Arabic, shows U+FD3E on the right and U+FD3F on the left
-        // because the shaper mirrors them for a right-to-left run. Drawn here as single characters
-        // with no run to mirror them, the two are swapped by hand so the pair faces the same way.
-        val open = "\uFD3F"
-        val close = "\uFD3E"
-        val wDigit = smallPaint.measureText(digit)
-        val wOpen = smallPaint.measureText(open)
-        val wClose = smallPaint.measureText(close)
-        val gap = smallPaint.textSize * 0.05f
+        smallPaint.textSize = r * 2.1f
+        val mark = markOf(number)
+        val slot = r * 3.28f
+        val measured = smallPaint.measureText(mark)
+        if (measured > slot) smallPaint.textSize = smallPaint.textSize * (slot / measured)
         val metrics = smallPaint.fontMetrics
         val base = cy - (metrics.ascent + metrics.descent) / 2f
-        canvas.drawText(digit, cx, base, smallPaint)
-        canvas.drawText(open, cx + wDigit / 2f + gap + wOpen / 2f, base, smallPaint)
-        canvas.drawText(close, cx - wDigit / 2f - gap - wClose / 2f, base, smallPaint)
+        canvas.drawText(mark, cx, base, smallPaint)
     }
 
     /** One half of the pair: his traced path, scaled to [height], mirrored when asked. */
@@ -807,7 +1037,22 @@ class MushafPrintPageView(context: Context) : View(context) {
         canvas.restore()
     }
 
+    /** The ornament at the foot of every page: the page's own number in its single middle panel. */
     private fun drawPageNumber(canvas: Canvas) {
+        val number = pageNumber.toString()
+        val left = MARGIN_X
+        val right = PAGE_W - MARGIN_X
+        val w = right - left
+        val h = w * HEADER_ASPECT
+        val bottom = PAGE_H - 2f
+        val top = bottom - h
+        if (drawFrame(canvas, footerFrame, left, top, right, bottom, ink)) {
+            val f = ChipSpec.FOOT_NUMBER
+            drawInPanel(
+                canvas, left, top, w, h, f[0], f[1], f[2], f[3], number, PAGE_W * ChipSpec.TEXT, ink
+            )
+            return
+        }
         val cy = PAGE_H - TEXT_BOTTOM / 2f - 4f
         val r = 15f
         fill.color = Color.TRANSPARENT
@@ -818,17 +1063,14 @@ class MushafPrintPageView(context: Context) : View(context) {
         smallPaint.textSize = 15f
         smallPaint.color = muted
         val metrics = smallPaint.fontMetrics
-        canvas.drawText(
-            com.abobakerahmed.rafiq.core.TimeFmt.digits(pageNumber), PAGE_W / 2f,
-            cy - (metrics.ascent + metrics.descent) / 2f, smallPaint
-        )
+        canvas.drawText(number, PAGE_W / 2f, cy - (metrics.ascent + metrics.descent) / 2f, smallPaint)
     }
 
     /** The ayah under a touch, or null when the touch misses the text. */
     private fun ayahAt(x: Float, y: Float): IntArray? {
         if (drawZoom <= 0f) return null
         val px = (x - drawDx) / drawZoom
-        val py = (y - drawDy) / drawZoom
+        val py = (y - drawDy) / drawZoomY
         var best: Hit? = null
         var bestDistance = Float.MAX_VALUE
         for (hit in hits) {

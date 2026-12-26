@@ -21,24 +21,32 @@ import com.abobakerahmed.rafiq.core.TimeFmt
  */
 class MushafPageView(context: Context) : View(context) {
 
+    /** The Quran face the page falls back to: the Uthmani script, nothing else. */
+    private val uthmani: Typeface? by lazy { ResourcesCompat.getFont(context, R.font.uthmanic_hafs) }
+
     /** The face the page is set in; null keeps the Uthmani face. */
     var faceTypeface: android.graphics.Typeface? = null
         set(value) {
             field = value
-            body.typeface = value ?: ResourcesCompat.getFont(context, R.font.amiri_quran)
+            // The page's text, its basmala and its margins and bands all take the face the reader
+            // chose: nothing on the page keeps a face of its own.
+            val resolved = value ?: uthmani
+            body.typeface = resolved
+            bismillah.typeface = resolved
+            band.typeface = resolved
             requestLayout()
             invalidate()
         }
 
     private val body = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
-        typeface = ResourcesCompat.getFont(context, R.font.amiri_quran)
+        typeface = uthmani
         color = 0xFFEDE6DA.toInt()
     }
     private val band = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
-        typeface = ResourcesCompat.getFont(context, R.font.amiri_bold)
+        typeface = uthmani
     }
     private val bismillah = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
-        typeface = ResourcesCompat.getFont(context, R.font.amiri_quran)
+        typeface = uthmani
     }
 
     private var text: CharSequence = ""
@@ -75,7 +83,8 @@ class MushafPageView(context: Context) : View(context) {
     private val density = resources.displayMetrics.density
     private fun dp(value: Float): Float = value * density
 
-    private val nameTypeface: Typeface? by lazy { ResourcesCompat.getFont(context, R.font.amiri_bold) }
+    /** The surah card's name: the face the reader chose, the same one the page is set in. */
+    private val nameTypeface: Typeface? get() = faceTypeface ?: uthmani
 
     private val cardStroke = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
     private val cardText = TextPaint(Paint.ANTI_ALIAS_FLAG)
@@ -339,7 +348,7 @@ class MushafPageView(context: Context) : View(context) {
         ): Float {
             if (pages.isEmpty() || widthPx <= 0 || heightPx <= 0) return 0f
             val paint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
-                typeface = face ?: ResourcesCompat.getFont(context, R.font.amiri_quran)
+                typeface = face ?: ResourcesCompat.getFont(context, R.font.uthmanic_hafs)
             }
             fun layoutFor(text: CharSequence, size: Float): StaticLayout {
                 paint.textSize = size

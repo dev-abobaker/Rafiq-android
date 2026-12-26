@@ -21,6 +21,49 @@ data class DhikrGroup(val id: String, val titleAr: String, val titleEn: String, 
 
 object Adhkar {
 
+    /**
+     * The English title of each dhikr. The titles are stored data, not string resources, so the
+     * translation lives beside them here, keyed by the Arabic title it stands for.
+     */
+    private val titlesEn = mapOf(
+        "آية الكرسي" to "Ayat al-Kursi",
+        "أصبحنا وأمسينا" to "We have entered the morning",
+        "أمسينا وأصبحنا" to "We have entered the evening",
+        "الاستغفار" to "Seeking forgiveness",
+        "التسبيح" to "Glorification",
+        "التكبير" to "Takbir",
+        "التهليل" to "Tahlil",
+        "الحمد" to "Praise",
+        "السلام" to "Peace",
+        "السلام عند الدخول" to "Greeting on entering",
+        "الصلاة على النبي" to "Blessings on the Prophet",
+        "العافية" to "Wellbeing",
+        "بسم الله الذي لا يضر" to "In the name of Allah, nothing harms",
+        "حسبي الله" to "Allah is sufficient for me",
+        "دعاء الاستيقاظ" to "Waking du'a",
+        "دعاء الخروج" to "Du'a on leaving",
+        "دعاء الخروج من المسجد" to "Du'a on leaving the mosque",
+        "دعاء الركوب" to "Du'a for riding",
+        "دعاء النوم" to "Du'a before sleep",
+        "دعاء بعد الصلاة" to "Du'a after the prayer",
+        "دعاء دخول البيت" to "Du'a on entering the house",
+        "دعاء دخول المسجد" to "Du'a on entering the mosque",
+        "رضيت بالله" to "I am content with Allah",
+        "سورة الإخلاص" to "Surah al-Ikhlas",
+        "سورة الفلق" to "Surah al-Falaq",
+        "سورة الناس" to "Surah an-Nas",
+        "سيد الاستغفار" to "The master of seeking forgiveness",
+        "قبل النوم" to "Before sleep",
+        "كلمات الله التامات" to "Allah's perfect words",
+        "ملك الليلة" to "The evening belongs to Allah",
+        "ملك اليوم" to "The day belongs to Allah"
+    )
+
+    /** The dhikr's own title in the interface language, falling back to the Arabic one. */
+    fun title(context: android.content.Context, dhikr: Dhikr): String =
+        if (Dates.isArabic()) dhikr.title else titlesEn[dhikr.title] ?: dhikr.title
+
+
     private fun quran(id: String, surah: Int, ayah: Int, repeat: Int = 1, ayahTo: Int = 0, title: String = "") =
         Dhikr(id, "", repeat, surah, ayah, ayahTo, title)
 
@@ -175,12 +218,15 @@ object Adhkar {
     }
 
     /**
-     * One ayah with its number in the mushaf's own bracket, so a Quranic dhikr is numbered the way
-     * the printed page numbers it.
+     * One ayah with its number in the mushaf's own medallion — U+06DD with Hindi digits, which the
+     * Uthmani face draws round the number — so a Quranic dhikr is numbered the way the printed page
+     * numbers it, and a dhikr with no number carries no mark at all.
      */
-    private fun marked(context: android.content.Context, surah: Int, ayah: Int): String =
-        Quran.verse(context, surah, ayah) + " " +
-            "\uFD3F" + com.abobakerahmed.rafiq.core.TimeFmt.digits(ayah) + "\uFD3E"
+    private fun marked(context: android.content.Context, surah: Int, ayah: Int): String {
+        val hindi = com.abobakerahmed.rafiq.core.TimeFmt.hindi(ayah)
+        val number = hindi.reversed()
+        return Quran.verse(context, surah, ayah) + " " + "\u06DD" + number
+    }
 
     /** The line under a dhikr: its name, and its surah when it is Quranic. */
     fun reference(context: Context, dhikr: Dhikr): String {

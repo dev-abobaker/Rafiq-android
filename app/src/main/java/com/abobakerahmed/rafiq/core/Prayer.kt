@@ -13,18 +13,55 @@ enum class Prayer(@StringRes val label: Int) {
     ISHA(R.string.prayer_isha);
 
     val hasAdhan: Boolean get() = this != SUNRISE
+
+    companion object {
+        /**
+         * The name a prayer is shown under on a given day: on Friday, Dhuhr is «الجمعة». Only the
+         * name changes; the time is Dhuhr's own.
+         */
+        fun displayLabel(
+            context: android.content.Context,
+            prayer: Prayer,
+            day: java.util.Calendar = java.util.Calendar.getInstance()
+        ): String = if (prayer == DHUHR && day.get(java.util.Calendar.DAY_OF_WEEK) == java.util.Calendar.FRIDAY) {
+            context.getString(com.abobakerahmed.rafiq.R.string.prayer_jumuah)
+        } else {
+            context.getString(prayer.label)
+        }
+    }
 }
 
 enum class ThemeMode { SYSTEM, LIGHT, CHARCOAL, AMOLED }
 
-enum class Accent(@StringRes val label: Int, val colorRes: Int, val colorResDark: Int) {
-    GOLD(R.string.accent_gold, R.color.gold, R.color.gold_light),
-    EMERALD(R.string.accent_emerald, R.color.emerald, R.color.emerald_light),
-    YELLOW(R.string.accent_yellow, R.color.yellow, R.color.yellow_light),
-    RED(R.string.accent_red, R.color.red, R.color.red_light),
-    BLUE(R.string.accent_blue, R.color.blue, R.color.blue_light),
-    SILVER(R.string.accent_silver, R.color.silver, R.color.silver_light),
-    TEAL(R.string.accent_teal, R.color.teal, R.color.teal_light)
+enum class Accent(
+    @StringRes val label: Int,
+    /** The accent on a light surface: the same hue, darkened until it carries white text. */
+    val colorRes: Int,
+    /** The accent on a dark surface: the exact colour of the palette. */
+    val colorResDark: Int,
+    /** The foreground that sits on the light-mode accent. */
+    val onRes: Int,
+    /** The foreground that sits on the dark-mode accent. */
+    val onResDark: Int
+) {
+    GOLD(R.string.accent_gold, R.color.gold, R.color.gold_dark, R.color.gold_on, R.color.gold_on_dark),
+    CREAM(R.string.accent_cream, R.color.cream, R.color.cream_dark, R.color.cream_on, R.color.cream_on_dark),
+    TEAL(R.string.accent_teal, R.color.teal, R.color.teal_dark, R.color.teal_on, R.color.teal_on_dark),
+    JADE(R.string.accent_jade, R.color.jade, R.color.jade_dark, R.color.jade_on, R.color.jade_on_dark),
+    SCIENCE_BLUE(
+        R.string.accent_science_blue, R.color.science_blue, R.color.science_blue_dark,
+        R.color.science_blue_on, R.color.science_blue_on_dark
+    ),
+    FIREBRICK(
+        R.string.accent_firebrick, R.color.firebrick, R.color.firebrick_dark,
+        R.color.firebrick_on, R.color.firebrick_on_dark
+    ),
+    /** The neutral entry: charcoal on a light theme, silver on a dark one, named for its own mode. */
+    NEUTRAL(R.string.accent_charcoal, R.color.neutral, R.color.neutral_dark, R.color.neutral_on, R.color.neutral_on_dark),
+    DEEP_SKY_BLUE(
+        R.string.accent_deep_sky_blue, R.color.deep_sky_blue, R.color.deep_sky_blue_dark,
+        R.color.deep_sky_blue_on, R.color.deep_sky_blue_on_dark
+    )
 }
 
 enum class AppLang { SYSTEM, ARABIC, ENGLISH }

@@ -35,7 +35,6 @@
                 android:id="@+id/alarm_name"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:fontFamily="@font/amiri_bold"
                 android:gravity="center"
                 android:text="@string/reminder_default_label"
                 android:textColor="#FFFFFFFF"

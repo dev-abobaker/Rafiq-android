@@ -28,6 +28,24 @@ object TimeFmt {
     /** Numbers that go into a formatted string, in the chosen system. */
     fun digits(value: Int): String = digits(value.toString())
 
+    /**
+     * Arabic-Indic digits whatever the numeral setting says. The mushaf's medallion is built from
+     * these: the Uthmani face only closes its ring round Hindi digits, so an ayah number written in
+     * Latin digits leaves the ring empty beside the number.
+     */
+    /** The same, for a number already written as text. */
+    fun hindi(text: String): String {
+        val out = StringBuilder(text.length)
+        for (c in text) out.append(if (c in '0'..'9') arabicIndic[c - '0'] else c)
+        return out.toString()
+    }
+
+    fun hindi(value: Int): String {
+        val out = StringBuilder()
+        for (c in value.toString()) out.append(if (c in '0'..'9') arabicIndic[c - '0'] else c)
+        return out.toString()
+    }
+
     fun clock(minutesOfDay: Int): String {
         if (minutesOfDay < 0) return "—"
         val m = ((minutesOfDay % 1440) + 1440) % 1440

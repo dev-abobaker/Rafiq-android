@@ -23,6 +23,7 @@ class AdhanActivity : AppCompatActivity() {
                 AdhanService.ACTION_DUA_ON -> showDua(true)
                 AdhanService.ACTION_DUA_OFF -> showDua(false)
                 com.abobakerahmed.rafiq.core.Preview.ACTION_STOP -> if (isPreview) finish()
+                com.abobakerahmed.rafiq.core.SoundScreens.ACTION_CLOSE -> finish()
             }
         }
     }
@@ -33,6 +34,7 @@ class AdhanActivity : AppCompatActivity() {
             addAction(AdhanService.ACTION_DUA_ON)
             addAction(AdhanService.ACTION_DUA_OFF)
             addAction(com.abobakerahmed.rafiq.core.Preview.ACTION_STOP)
+            addAction(com.abobakerahmed.rafiq.core.SoundScreens.ACTION_CLOSE)
         }
         androidx.core.content.ContextCompat.registerReceiver(
             this, duaReceiver, filter, androidx.core.content.ContextCompat.RECEIVER_NOT_EXPORTED
@@ -62,14 +64,75 @@ class AdhanActivity : AppCompatActivity() {
     private var isPreview = false
 
     /**
+     * The tone a preview plays. It belongs to this screen, exactly as the alarm screen's preview
+     * tone belongs to that one: it starts when the screen opens and it ends when the screen ends,
+     * whichever way it is left.
+     */
+    private var previewPlayer: android.media.MediaPlayer? = null
+
+    /** The preview's loudness, moved by «مستوى الصوت» on this screen alone. */
+    private var previewLevel = 1f
+
+    private fun startPreviewTone() {
+        val prefs = com.abobakerahmed.rafiq.core.Prefs(this)
+        val id = com.abobakerahmed.rafiq.core.SoundStore.safeId(this, prefs.soundOther)
+        val uri = com.abobakerahmed.rafiq.core.SoundStore.uri(this, id) ?: return
+        com.abobakerahmed.rafiq.core.PreviewAudio.stop()
+        previewPlayer = runCatching {
+            android.media.MediaPlayer().apply {
+                setAudioAttributes(com.abobakerahmed.rafiq.core.Notifications.attributesOf(this@AdhanActivity))
+                setDataSource(this@AdhanActivity, uri)
+                prepare()
+                start()
+            }
+        }.getOrNull()
+        // The preview's player is the app's own, so it is handed to the shared layer: the volume
+        // keys then carry out the chosen action here exactly as they do for a real alert.
+        if (previewPlayer != null) {
+            com.abobakerahmed.rafiq.core.PreviewAudio.adopt(this) { stopPreviewTone() }
+            com.abobakerahmed.rafiq.core.PreviewAudio.playingStreamOf(
+                com.abobakerahmed.rafiq.core.Notifications.attributesOf(this).volumeControlStream
+            )
+            // The preview answers the key with its own sound: the shared layer had no preview
+            // action here, so «مستوى الصوت» stepped the phone's stream and the preview itself never
+            // changed — which on the phone reads as the keys doing nothing at all.
+            com.abobakerahmed.rafiq.core.PreviewAudio.onVolumeKey = { action, up ->
+                when (action) {
+                    com.abobakerahmed.rafiq.core.Reminders.VOLUME_STOP,
+                    com.abobakerahmed.rafiq.core.Reminders.VOLUME_SNOOZE -> stopPreviewTone()
+                    com.abobakerahmed.rafiq.core.Reminders.VOLUME_LEVEL -> {
+                        previewLevel = (previewLevel + if (up) 0.15f else -0.15f).coerceIn(0f, 1f)
+                        runCatching { previewPlayer?.setVolume(previewLevel, previewLevel) }
+                    }
+                    else -> Unit
+                }
+            }
+        }
+    }
+
+    private fun stopPreviewTone() {
+        // The preview's own answer goes with its sound, so a later screen's keys are not run
+        // through a handler for a preview that has ended.
+        com.abobakerahmed.rafiq.core.PreviewAudio.onVolumeKey = null
+        // The layer is told the preview is over too: left adopted, it still reported a sound in
+        // progress, and a later key press anywhere was taken for a preview's and swallowed.
+        com.abobakerahmed.rafiq.core.PreviewAudio.releaseAdopted()
+        runCatching { previewPlayer?.stop() }
+        runCatching { previewPlayer?.release() }
+        previewPlayer = null
+    }
+
+    /**
      * A preview owns its sound: when the screen goes, the sound goes with it, whichever way it was
      * left (the stop button, back, or a dismissal). The adhan service is stopped here too, and the
      * settings screen is told to stop anything it was playing itself.
      */
     override fun onDestroy() {
         if (isPreview) {
+            stopPreviewTone()
             runCatching { AdhanService.stop(this) }
             com.abobakerahmed.rafiq.core.PreviewAudio.stop()
+            com.abobakerahmed.rafiq.core.Preview.markEnded()
             runCatching {
                 sendBroadcast(
                     Intent(com.abobakerahmed.rafiq.core.Preview.ACTION_STOPPED)
@@ -101,7 +164,7 @@ class AdhanActivity : AppCompatActivity() {
             0.7152f * android.graphics.Color.green(bg) +
             0.0722f * android.graphics.Color.blue(bg)) / 255f
         val ink = if (luma > 0.62f) 0xFF1B1B1B.toInt() else 0xFFFFF6E8.toInt()
-        val accent = style.accentColor(prefs.screenInt(style.SCOPE_DUA, style.KEY_ACCENT, 0))
+        val accent = style.accentOf(this, prefs.screenInt(style.SCOPE_DUA, style.KEY_ACCENT, 0))
         val box = android.widget.LinearLayout(ctx).apply {
             orientation = android.widget.LinearLayout.VERTICAL
             gravity = android.view.Gravity.CENTER
@@ -127,16 +190,13 @@ class AdhanActivity : AppCompatActivity() {
             orientation = android.widget.LinearLayout.HORIZONTAL
             gravity = android.view.Gravity.CENTER
         }
-        buttons.addView(com.google.android.material.button.MaterialButton(
-            ctx, null, com.google.android.material.R.attr.materialButtonOutlinedStyle
-        ).apply {
+        buttons.addView(com.google.android.material.button.MaterialButton(ctx).apply {
             setText(R.string.dua_stop)
             isAllCaps = false
             textSize = 14f
-            setTextColor(com.abobakerahmed.rafiq.ui.Ui.primary(ctx))
-            strokeColor = android.content.res.ColorStateList.valueOf(com.abobakerahmed.rafiq.ui.Ui.outline(ctx))
-            strokeWidth = com.abobakerahmed.rafiq.ui.Ui.dp(ctx, 1f)
-            backgroundTintList = android.content.res.ColorStateList.valueOf(android.graphics.Color.TRANSPARENT)
+            setTextColor(com.abobakerahmed.rafiq.ui.Ui.onAccent(ctx))
+            strokeWidth = 0
+            backgroundTintList = android.content.res.ColorStateList.valueOf(com.abobakerahmed.rafiq.ui.Ui.primary(ctx))
             val pad = com.abobakerahmed.rafiq.ui.Ui.dp(ctx, 12f)
             setPadding(pad, pad, pad, pad)
             layoutParams = android.widget.LinearLayout.LayoutParams(0, android.view.ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
@@ -147,16 +207,13 @@ class AdhanActivity : AppCompatActivity() {
                 finish()
             }
         })
-        buttons.addView(com.google.android.material.button.MaterialButton(
-            ctx, null, com.google.android.material.R.attr.materialButtonOutlinedStyle
-        ).apply {
+        buttons.addView(com.google.android.material.button.MaterialButton(ctx).apply {
             setText(R.string.dua_hide)
             isAllCaps = false
             textSize = 14f
-            setTextColor(com.abobakerahmed.rafiq.ui.Ui.primary(ctx))
-            strokeColor = android.content.res.ColorStateList.valueOf(com.abobakerahmed.rafiq.ui.Ui.outline(ctx))
-            strokeWidth = com.abobakerahmed.rafiq.ui.Ui.dp(ctx, 1f)
-            backgroundTintList = android.content.res.ColorStateList.valueOf(android.graphics.Color.TRANSPARENT)
+            setTextColor(com.abobakerahmed.rafiq.ui.Ui.onAccent(ctx))
+            strokeWidth = 0
+            backgroundTintList = android.content.res.ColorStateList.valueOf(com.abobakerahmed.rafiq.ui.Ui.primary(ctx))
             val pad = com.abobakerahmed.rafiq.ui.Ui.dp(ctx, 12f)
             setPadding(pad, pad, pad, pad)
             layoutParams = android.widget.LinearLayout.LayoutParams(0, android.view.ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
@@ -202,12 +259,35 @@ class AdhanActivity : AppCompatActivity() {
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
 
         isPreview = intent.getBooleanExtra(com.abobakerahmed.rafiq.core.Preview.EXTRA, false)
+
+        // «تفعيل الشاشة الكاملة» off: the adhan still rings, the screen stays as it was.
+
+        if (!isPreview && !com.abobakerahmed.rafiq.core.Prefs(this).screenBool(
+
+                com.abobakerahmed.rafiq.core.ScreenStyle.SCOPE_ADHAN,
+
+                com.abobakerahmed.rafiq.core.ScreenStyle.KEY_ENABLED,
+
+                true
+
+            )
+
+        ) {
+
+            finish()
+
+            return
+
+        }
         isDuaPreview = intent.getBooleanExtra(EXTRA_DUA, false)
+        // A preview of the adhan screen rings its own tone from here, so the sound and the screen
+        // start and stop together and the settings page never holds one of its own.
+        if (isPreview && !isDuaPreview) startPreviewTone()
         val prayerName = intent.getStringExtra(EXTRA_PRAYER) ?: Prayer.FAJR.name
         val prayer = Prayer.entries.firstOrNull { it.name == prayerName } ?: Prayer.FAJR
         val atText = intent.getStringExtra(EXTRA_AT) ?: TimeFmt.clock(Calendar.getInstance())
 
-        findViewById<TextView>(R.id.adhan_prayer).setText(prayer.label)
+        findViewById<TextView>(R.id.adhan_prayer).setText(com.abobakerahmed.rafiq.core.Prayer.displayLabel(this, prayer))
         findViewById<TextView>(R.id.adhan_time).text = atText
 
         findViewById<android.view.View>(R.id.btn_stop).setOnClickListener {
@@ -245,5 +325,15 @@ class AdhanActivity : AppCompatActivity() {
             if (isDuaPreview) com.abobakerahmed.rafiq.core.ScreenStyle.SCOPE_DUA
             else com.abobakerahmed.rafiq.core.ScreenStyle.SCOPE_ADHAN
         )
+    }
+
+    /**
+     * The volume keys on this screen too. The full-screen adhan and the duʿa after it sit on top of
+     * everything else, so without this the key reached no handler of ours at all and a press did
+     * nothing while the sound played.
+     */
+    override fun onKeyDown(keyCode: Int, event: android.view.KeyEvent?): Boolean {
+        if (com.abobakerahmed.rafiq.core.VolumeActions.handle(this, keyCode)) return true
+        return super.onKeyDown(keyCode, event)
     }
 }

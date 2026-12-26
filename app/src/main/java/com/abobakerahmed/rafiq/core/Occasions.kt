@@ -83,7 +83,11 @@ object Occasions {
                     parts.second == occasion.hijriMonth && parts.third == occasion.hijriDay &&
                         parts.second == hijriMonth
                 } else {
-                    gregMonth == occasion.gregMonth && gregDay == occasion.gregDay
+                    // The cursor's own month, not the shown month: comparing the shown month here
+                    // matched every 25th in the eighty-one day window, so a national occasion on
+                    // 25 January came out three times, on 25 November, 25 December and 25 January.
+                    cursor.get(Calendar.MONTH) == occasion.gregMonth &&
+                        gregMonth == occasion.gregMonth && gregDay == occasion.gregDay
                 }
                 if (hit) found.add(OccasionDay(occasion, cursor.timeInMillis))
             }

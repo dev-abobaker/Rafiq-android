@@ -39,7 +39,7 @@ class CompassView @JvmOverloads constructor(
     private val centerPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
 
     private val displayTypeface: Typeface? by lazy {
-        ResourcesCompat.getFont(context, R.font.amiri_bold)
+        com.abobakerahmed.rafiq.ui.Fonts.bold(context)
     }
 
     private fun color(attr: Int, fallback: Int): Int {
@@ -88,7 +88,7 @@ class CompassView @JvmOverloads constructor(
         }
 
         textPaint.typeface = displayTypeface
-        textPaint.textSize = dp(if (Dates.isArabic()) 11f else 12f)
+        textPaint.textSize = dp(if (Dates.isArabic()) 9.5f else 10.5f)
         textPaint.color = colorOnSurfaceVariant
         val labels = if (Dates.isArabic()) cardinalsAr else cardinalsEn
         for (i in labels.indices) {

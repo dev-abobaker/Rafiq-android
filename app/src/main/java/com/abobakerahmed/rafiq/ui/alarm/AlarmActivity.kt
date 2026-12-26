@@ -52,6 +52,7 @@ class AlarmActivity : AppCompatActivity() {
     }
 
     private var player: MediaPlayer? = null
+    private var focusRequest: android.media.AudioFocusRequest? = null
 
     /** True when this screen was opened as a preview from the settings, so stop can close it. */
     private var isPreview = false
@@ -71,6 +72,17 @@ class AlarmActivity : AppCompatActivity() {
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_alarm)
         isPreview = intent.getBooleanExtra(com.abobakerahmed.rafiq.core.Preview.EXTRA, false)
+        // «تفعيل الشاشة الكاملة» off: the alarm still rings, it just does not take the screen. The
+        // preview is his own press in settings, so it always shows.
+        if (!isPreview && !com.abobakerahmed.rafiq.core.Prefs(this).screenBool(
+                com.abobakerahmed.rafiq.core.ScreenStyle.SCOPE_ALARM,
+                com.abobakerahmed.rafiq.core.ScreenStyle.KEY_ENABLED,
+                true
+            )
+        ) {
+            finish()
+            return
+        }
 
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1) {
             setShowWhenLocked(true)
@@ -83,7 +95,9 @@ class AlarmActivity : AppCompatActivity() {
 
         reminderId = intent.getLongExtra(EXTRA_ID, -1L)
         snoozeMinutes = intent.getIntExtra(EXTRA_SNOOZE, 10).coerceIn(1, 60)
-        volumeAction = intent.getIntExtra(EXTRA_VOLUME, Reminders.VOLUME_NOTHING)
+        // A reminder may carry its own choice; anything else follows the one global setting.
+        volumeAction = intent.getIntExtra(EXTRA_VOLUME, -1).takeIf { it >= 0 }
+            ?: com.abobakerahmed.rafiq.core.Prefs(this).volumeAction
 
         findViewById<TextView>(R.id.alarm_name).text =
             intent.getStringExtra(EXTRA_LABEL) ?: getString(R.string.reminder_default_label)
@@ -119,6 +133,12 @@ class AlarmActivity : AppCompatActivity() {
     private fun startTone(toneId: String) {
         val uri = SoundStore.uri(this, SoundStore.safeId(this, toneId.ifBlank { SoundStore.BUNDLED_RAFIQ }))
             ?: return
+        // One sound at a time: the alert stops the app's own preview player, and asks the phone for
+        // the sound so anything else playing pauses instead of running over the adhan.
+        com.abobakerahmed.rafiq.core.PreviewAudio.stop()
+        takeAudioFocus()
+        // While this rings, the app's own alerts stay silent.
+        com.abobakerahmed.rafiq.core.AdhanPlaying.on = true
         player = runCatching {
             MediaPlayer().apply {
                 // The reminder tone plays on the alert type the user chose.
@@ -138,6 +158,17 @@ class AlarmActivity : AppCompatActivity() {
                 start()
             }
         }.getOrNull()
+        // The shared volume handler can now reach this ringing screen: silence it, or postpone it by
+        // the minutes this alarm or occasion was set with.
+        com.abobakerahmed.rafiq.core.AlarmNow.stream =
+            com.abobakerahmed.rafiq.core.Notifications.attributesOf(this).volumeControlStream
+        com.abobakerahmed.rafiq.core.AlarmNow.silence = { runCatching { stopAlarm() } }
+        com.abobakerahmed.rafiq.core.AlarmNow.postpone = { runCatching { snooze() } }
+        com.abobakerahmed.rafiq.core.AlarmNow.mute = { runCatching { mute() } }
+        com.abobakerahmed.rafiq.core.AlarmNow.playing = true
+        // The alarm screen's own player joins the shared session like every other sound, so the
+        // volume key reaches it the same way whether the screen has focus or not.
+        com.abobakerahmed.rafiq.core.AlertSession.start(this)
     }
 
     private fun mute() {
@@ -152,10 +183,38 @@ class AlarmActivity : AppCompatActivity() {
 
     private fun stopAlarm() = finishAlarm()
 
+    private fun takeAudioFocus() {
+        runCatching {
+            val am = getSystemService(android.content.Context.AUDIO_SERVICE) as android.media.AudioManager
+            if (focusRequest == null) {
+                focusRequest = android.media.AudioFocusRequest.Builder(
+                    android.media.AudioManager.AUDIOFOCUS_GAIN_TRANSIENT
+                ).setAudioAttributes(
+                    android.media.AudioAttributes.Builder()
+                        .setUsage(android.media.AudioAttributes.USAGE_ALARM)
+                        .setContentType(android.media.AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                        .build()
+                ).build()
+            }
+            am.requestAudioFocus(focusRequest!!)
+        }
+    }
+
+    private fun dropAudioFocus() {
+        runCatching {
+            val am = getSystemService(android.content.Context.AUDIO_SERVICE) as android.media.AudioManager
+            focusRequest?.let { am.abandonAudioFocusRequest(it) }
+        }
+        focusRequest = null
+    }
+
     private fun finishAlarm() {
         runCatching { player?.stop() }
         runCatching { player?.release() }
         player = null
+        dropAudioFocus()
+        com.abobakerahmed.rafiq.core.AdhanPlaying.on = false
+        com.abobakerahmed.rafiq.core.AlarmNow.clear()
         clearNotification()
         finish()
     }
@@ -186,9 +245,29 @@ class AlarmActivity : AppCompatActivity() {
             Reminders.VOLUME_MUTE -> if (!muted) mute()
             Reminders.VOLUME_SNOOZE -> snooze()
             Reminders.VOLUME_STOP -> stopAlarm()
+            // Up on one key and down on the other, on the stream the alarm itself plays on, so the
+            // keys behave the way they do for any other alarm on the phone.
+            Reminders.VOLUME_LEVEL -> {
+                val up = keyCode == KeyEvent.KEYCODE_VOLUME_UP
+                stepVolume(if (up) 1 else -1)
+            }
             else -> Unit
         }
         return true
+    }
+
+    /** Moves the alarm's own volume one step and says where it landed. */
+    private fun stepVolume(direction: Int) {
+        runCatching {
+            val audio = getSystemService(android.content.Context.AUDIO_SERVICE) as android.media.AudioManager
+            val stream = android.media.AudioManager.STREAM_ALARM
+            val max: Int = audio.getStreamMaxVolume(stream)
+            val next: Int = (audio.getStreamVolume(stream) + direction).coerceIn(0, max)
+            audio.setStreamVolume(stream, next, 0)
+            android.widget.Toast.makeText(
+                this, getString(R.string.volume_level_now, next, max), android.widget.Toast.LENGTH_SHORT
+            ).show()
+        }
     }
 
     override fun onStart() {
@@ -206,12 +285,14 @@ class AlarmActivity : AppCompatActivity() {
     }
 
     override fun onDestroy() {
+        com.abobakerahmed.rafiq.core.AlarmNow.clear()
         runCatching { player?.release() }
         player = null
         clearNotification()
         // A preview screen owns its sound: leaving it, by the stop button, back or a dismissal,
         // tells the settings screen to stop anything it was playing as well.
         if (isPreview) com.abobakerahmed.rafiq.core.PreviewAudio.stop()
+        if (isPreview) com.abobakerahmed.rafiq.core.Preview.markEnded()
         if (isPreview) runCatching {
             sendBroadcast(
                 android.content.Intent(com.abobakerahmed.rafiq.core.Preview.ACTION_STOPPED)

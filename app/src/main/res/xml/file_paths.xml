@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- The only place the app shares a file from: the downloaded update, and nothing else. -->
 <paths>
+    <external-files-path name="updates_external" path="updates/" />
     <cache-path name="updates" path="updates/" />
 </paths>
